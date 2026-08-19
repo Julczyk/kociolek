@@ -1,0 +1,22 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8080
+  },
+  "timezone": "Europe/Warsaw",
+  "opening_hours": {
+    "start": "06:00",
+    "end": "22:00"
+  },
+  "capacity": {
+    "ifr": 2,
+    "vfr": 3
+  },
+  "edit_pin": "1234",
+  "data_dir": "data",
+  "backup_dir": "backups",
+  "log_dir": "logs",
+  "backup_interval_hours": 24,
+  "backup_retention_days": 30,
+  "colors": ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#dc2626"]
+}

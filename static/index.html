@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f172a">
+  <title>Wieża — oś czasu operacji</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">✦</span>
+      <div><strong>Wieża</strong><span class="brand-subtitle">plan operacji lotniczych</span></div>
+    </div>
+    <div class="date-controls" aria-label="Nawigacja po dniach">
+      <button class="button button-light" id="today-button">Dziś</button>
+      <button class="button button-light icon-button" id="previous-day" aria-label="Poprzedni dzień">‹</button>
+      <input id="date-picker" type="date" aria-label="Wybierz datę">
+      <button class="button button-light icon-button" id="next-day" aria-label="Następny dzień">›</button>
+      <span id="date-caption" class="date-caption"></span>
+    </div>
+    <div class="top-actions">
+      <span id="mode-badge" class="mode-badge mode-display">WYŚWIETLANIE</span>
+      <button class="button button-light" id="mode-button">Włącz edycję</button>
+      <button class="button button-light" id="settings-button">Opcje</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="intro-row">
+      <div>
+        <p class="eyebrow">Harmonogram dnia</p>
+        <h1 id="page-title">Oś czasu</h1>
+      </div>
+      <p class="hint">Kliknij wolne miejsce, aby dodać blok. Kliknij istniejący blok, aby go zmienić.</p>
+    </section>
+    <div id="message" class="message" role="status" aria-live="polite"></div>
+    <section class="timeline-card">
+      <div class="timeline-meta">
+        <div><span class="status-dot"></span><span id="opening-label">Godziny otwarcia</span></div>
+        <span id="capacity-label" class="capacity-label"></span>
+      </div>
+      <div id="timeline" class="timeline" aria-label="Oś czasu operacji"></div>
+    </section>
+    <section class="legend-card">
+      <span><i class="legend-swatch legend-ifr"></i> IFR Approaches</span>
+      <span><i class="legend-swatch legend-vfr"></i> VFR Traffic Patterns</span>
+      <span><i class="legend-swatch legend-lock">▣</i> blokada globalna</span>
+      <span class="legend-note">Czerwona linia = bieżący czas</span>
+    </section>
+  </main>
+
+  <dialog id="block-dialog" class="dialog">
+    <form id="block-form" method="dialog">
+      <div class="dialog-header"><div><p class="eyebrow">Rezerwacja</p><h2 id="block-dialog-title">Nowy blok</h2></div><button type="button" class="close-button" data-close="block-dialog">×</button></div>
+      <div class="form-grid">
+        <label class="field field-wide">Numer lotu / opis
+          <input id="block-title" name="title" maxlength="120" required placeholder="np. SP-ABC / szkolenie">
+        </label>
+        <label class="field">Oś czasu
+          <select id="block-track"><option value="ifr">IFR Approaches</option><option value="vfr">VFR Traffic Patterns</option></select>
+        </label>
+        <label class="field">Kolor
+          <select id="block-color"></select>
+        </label>
+        <label class="field">Początek
+          <input id="block-start" type="time" step="900" required>
+        </label>
+        <label class="field">Koniec
+          <input id="block-end" type="time" step="900" required>
+        </label>
+        <label class="field field-wide checkbox-field"><input id="block-locked" type="checkbox"><span>Globalna blokada (dotyczy obu osi)</span></label>
+        <label class="field field-wide">Notatka (opcjonalnie)
+          <textarea id="block-notes" maxlength="500" rows="3" placeholder="Dodatkowe informacje dla operatora"></textarea>
+        </label>
+      </div>
+      <p id="block-form-error" class="form-error"></p>
+      <div class="dialog-actions"><button type="button" id="delete-block" class="button button-danger">Usuń</button><span></span><button type="button" class="button button-light" data-close="block-dialog">Anuluj</button><button type="submit" class="button button-primary">Zapisz</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" class="dialog">
+    <form id="settings-form" method="dialog">
+      <div class="dialog-header"><div><p class="eyebrow">Konfiguracja</p><h2>Opcje osi czasu</h2></div><button type="button" class="close-button" data-close="settings-dialog">×</button></div>
+      <div class="form-grid">
+        <label class="field">Otwarcie lotniska<input id="opening-start" type="time" step="900" required></label>
+        <label class="field">Zamknięcie lotniska<input id="opening-end" type="time" step="900" required></label>
+        <label class="field">Maks. IFR jednocześnie<input id="capacity-ifr" type="number" min="1" max="10" required></label>
+        <label class="field">Maks. VFR jednocześnie<input id="capacity-vfr" type="number" min="1" max="10" required></label>
+      </div>
+      <p class="settings-note">Zmiana konfiguracji dotyczy nowych i edytowanych bloków. Istniejące dane pozostają zachowane.</p>
+      <p id="settings-form-error" class="form-error"></p>
+      <div class="dialog-actions"><span></span><button type="button" class="button button-light" data-close="settings-dialog">Anuluj</button><button type="submit" class="button button-primary">Zapisz opcje</button></div>
+    </form>
+  </dialog>
+  <script src="/app.js"></script>
+</body>
+</html>

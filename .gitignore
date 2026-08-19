@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+config.json
+demo-config.json
+data/*.db
+data/*.db-*
+demo-data/
+backups/*.db
+logs/*.log
