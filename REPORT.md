@@ -13,7 +13,7 @@
 | Czerwona linia bieżącego czasu | Gotowe |
 | Dzienna kopia SQLite i logi audytowe | Gotowe |
 | Skrypt produkcyjny i demo | Gotowe |
-| Dane demonstracyjne z ostatnich 30 dni | Gotowe |
+| Dane demonstracyjne z ostatnich dwóch tygodni | Gotowe |
 | Dokumentacja i AGENTS.md | Gotowe |
 | Testy automatyczne i smoke test | Gotowe |
 

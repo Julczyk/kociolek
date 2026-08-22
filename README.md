@@ -1,4 +1,4 @@
-# Wieża — oś czasu operacji lotniczych
+# Kociołek — oś czasu operacji lotniczych
 
 Lekka lokalna aplikacja webowa dla wieży lotniska. Pokazuje niezależne osie IFR Approaches i VFR Traffic Patterns, pozwala rezerwować bloki lotu oraz sygnalizować globalne blokady operacyjne.
 
@@ -41,7 +41,7 @@ Pierwsze uruchomienie utworzy `config.json`, katalog bazy, logów i kopii zapaso
 ./demo.sh
 ```
 
-Demo używa oddzielnych danych w `demo-data/`, PIN-u `1234` i tworzy powtarzalny zbiór z ostatnich 30 dni. Nie modyfikuje produkcyjnej bazy `data/tower.db`.
+Demo używa oddzielnych danych w `demo-data/`, PIN-u `1234` i tworzy powtarzalny zbiór z każdego dnia ostatnich dwóch tygodni. Nie modyfikuje produkcyjnej bazy `data/tower.db`.
 
 ## Obsługa
 

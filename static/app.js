@@ -28,6 +28,39 @@
     $("#date-caption").textContent = new Intl.DateTimeFormat("pl-PL", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(date);
     $("#page-title").textContent = `Oś czasu — ${new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "long" }).format(date)}`;
   }
+  function defaultColorForTrack(track) {
+    const preferred = state.config.default_colors?.[track];
+    return state.config.colors.includes(preferred) ? preferred : state.config.colors[0];
+  }
+  function colorLabel(color) {
+    const names = { "#2563eb": "Niebieski", "#059669": "Zielony", "#d97706": "Pomarańczowy", "#7c3aed": "Fioletowy", "#db2777": "Różowy", "#0891b2": "Błękitny" };
+    return names[color.toLowerCase()] || "Dostępny kolor";
+  }
+  function renderColorPicker(locked) {
+    const colors = locked ? [...state.config.colors, state.config.lock_color] : state.config.colors;
+    const picker = $("#block-color-picker");
+    picker.innerHTML = colors.map((color) => {
+      const isLock = color === state.config.lock_color;
+      const label = isLock ? "Czerwony — tylko blokada" : colorLabel(color);
+      return `<button type="button" class="color-choice${isLock ? " color-choice-lock" : ""}" data-color="${escapeHtml(color)}" aria-label="${label}" title="${label}"><span style="background:${escapeHtml(color)}"></span></button>`;
+    }).join("");
+    picker.querySelectorAll(".color-choice").forEach((button) => {
+      button.classList.toggle("selected", button.dataset.color === $("#block-color").value);
+    });
+  }
+  function setBlockColor(color) {
+    $("#block-color").value = color;
+    $("#block-color-picker").querySelectorAll(".color-choice").forEach((button) => {
+      button.classList.toggle("selected", button.dataset.color === color);
+    });
+  }
+  function setBlockLockState(locked) {
+    $("#block-locked").checked = locked;
+    $("#block-track").disabled = locked;
+    if (locked) setBlockColor(state.config.lock_color);
+    else if ($("#block-color").value === state.config.lock_color) setBlockColor(defaultColorForTrack($("#block-track").value));
+    renderColorPicker(locked);
+  }
   function setMode(editing) {
     state.editing = editing;
     const badge = $("#mode-badge"); badge.textContent = editing ? "EDYCJA" : "WYŚWIETLANIE"; badge.className = `mode-badge ${editing ? "mode-edit" : "mode-display"}`;
@@ -51,13 +84,21 @@
   function trackMarkup(track, label, openingStart, openingEnd) {
     const blocks = state.blocks.filter((block) => block.track === track || block.track === "global");
     const capacity = state.config.capacity[track];
+    const globalLocks = blocks.filter((block) => block.track === "global");
+    const lockRanges = globalLocks.map((block) => {
+      const left = (minutes(block.start) / 1440) * 100, width = ((minutes(block.end) - minutes(block.start)) / 1440) * 100;
+      return `<div class="global-lock-range" style="left:${left}%;width:${width}%" title="${escapeHtml(block.title)}"></div>`;
+    }).join("");
     const events = blocks.map((block) => {
       const left = (minutes(block.start) / 1440) * 100, width = ((minutes(block.end) - minutes(block.start)) / 1440) * 100;
       const top = block.track === "global" ? 9 : 9 + block.lane * 59;
       const lock = block.locked || block.track === "global";
       return `<button class="event ${lock ? "event-lock" : ""}" data-block-id="${block.id}" title="${escapeHtml(block.title)} — ${block.start}–${block.end}${block.notes ? ` — ${escapeHtml(block.notes)}` : ""}" style="left:${left}%;width:${width}%;top:${top}px;background:${escapeHtml(lock ? "#dc2626" : block.color)}"><span class="event-title">${escapeHtml(block.title)}</span><span class="event-time">${block.start}–${block.end}</span></button>`;
     }).join("");
-    return `<div class="track"><div class="track-label">${label}</div><div class="track-area" style="--opening-start:${(openingStart / 1440) * 100}%;--opening-end:${(openingEnd / 1440) * 100}%"><div class="slot-hit" data-track="${track}"></div>${events}</div></div>`;
+    const watermark = track === "ifr"
+      ? `<svg class="track-watermark" viewBox="0 0 160 160" aria-hidden="true"><rect x="22" y="22" width="116" height="116" rx="10"></rect><circle cx="80" cy="80" r="36"></circle><path d="M80 44v72M44 80h72M54.5 54.5l51 51M105.5 54.5l-51 51"></path><circle class="watermark-fill" cx="80" cy="80" r="5"></circle></svg>`
+      : `<svg class="track-watermark" viewBox="0 0 160 160" aria-hidden="true"><path d="M38 45 57 40c8-2 16 3 18 11l11 48c2 9-4 18-13 20l-8 2c-9 2-17-4-19-13L35 63c-2-8 1-16 3-18ZM122 45 103 40c-8-2-16 3-18 11l-11 48c-2 9 4 18 13 20l8 2c9 2 17-4 19-13l11-45c2-8-1-16-3-18Z"></path><path d="M69 54c7-5 15-5 22 0M65 78h30"></path><circle cx="53" cy="65" r="9"></circle><circle cx="107" cy="65" r="9"></circle></svg>`;
+    return `<div class="track track-${track}" style="--track-height:${capacity * 59 + 8}px"><div class="track-label">${label}</div><div class="track-area" style="--opening-start:${(openingStart / 1440) * 100}%;--opening-end:${(openingEnd / 1440) * 100}%">${watermark}${lockRanges}<div class="slot-hit" data-track="${track}"></div>${events}</div></div>`;
   }
   function openBlockForm(block = null, track = "ifr", start = "06:00") {
     if (!state.editing) return;
@@ -65,11 +106,10 @@
     $("#block-dialog-title").textContent = block ? "Edytuj blok" : "Nowy blok";
     $("#block-title").value = block?.title || "";
     $("#block-track").value = block?.track === "global" ? "ifr" : (block?.track || track);
-    $("#block-color").value = block?.color || state.config.colors[0];
+    $("#block-color").value = block?.color || defaultColorForTrack(track);
     $("#block-start").value = block?.start || start;
     $("#block-end").value = block?.end || clock(Math.min(minutes(start) + 60, minutes(state.config.opening_hours.end)));
-    $("#block-locked").checked = Boolean(block?.locked || block?.track === "global");
-    $("#block-track").disabled = $("#block-locked").checked;
+    setBlockLockState(Boolean(block?.locked || block?.track === "global"));
     $("#block-notes").value = block?.notes || "";
     $("#delete-block").style.visibility = block ? "visible" : "hidden";
     $("#block-form-error").textContent = "";
@@ -110,12 +150,14 @@
     $("#date-picker").addEventListener("change", (event) => { state.date = event.target.value; loadBlocks(); });
     $("#mode-button").addEventListener("click", toggleMode); $("#settings-button").addEventListener("click", openSettings);
     $("#block-form").addEventListener("submit", saveBlock); $("#delete-block").addEventListener("click", deleteBlock); $("#settings-form").addEventListener("submit", saveSettings);
-    $("#block-locked").addEventListener("change", (event) => { $("#block-track").disabled = event.target.checked; });
+    $("#block-locked").addEventListener("change", (event) => setBlockLockState(event.target.checked));
+    $("#block-track").addEventListener("change", () => { if (!state.selectedId && !$("#block-locked").checked) setBlockColor(defaultColorForTrack($("#block-track").value)); });
+    $("#block-color-picker").addEventListener("click", (event) => { const choice = event.target.closest(".color-choice"); if (choice && !$("#block-locked").checked) setBlockColor(choice.dataset.color); });
     document.addEventListener("click", (event) => { const close = event.target.closest("[data-close]"); if (close) $(`#${close.dataset.close}`).close(); const block = event.target.closest(".event"); if (block) openBlockForm(state.blocks.find((item) => item.id === Number(block.dataset.blockId))); const slot = event.target.closest(".slot-hit"); if (slot) { const rect = slot.parentElement.getBoundingClientRect(); const minute = Math.max(0, Math.min(1425, Math.round(((event.clientX - rect.left) / rect.width * 1440) / 15) * 15)); openBlockForm(null, slot.dataset.track, clock(minute)); } });
   }
   async function start() {
     wire();
-    try { await loadConfig(); state.config.colors.forEach((color) => { const option = document.createElement("option"); option.value = color; option.textContent = color; option.style.color = color; $("#block-color").append(option); }); setMode(false); await loadBlocks(); }
+    try { await loadConfig(); setMode(false); await loadBlocks(); }
     catch (exception) { showMessage(`Nie można wczytać aplikacji: ${exception.message}`, true); }
   }
   start();

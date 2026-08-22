@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f172a">
-  <title>Wieża — oś czasu operacji</title>
+  <title>Kociołek — oś czasu operacji</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark">✦</span>
-      <div><strong>Wieża</strong><span class="brand-subtitle">plan operacji lotniczych</span></div>
+      <div><strong>Kociołek</strong><span class="brand-subtitle">plan operacji lotniczych</span></div>
     </div>
     <div class="date-controls" aria-label="Nawigacja po dniach">
       <button class="button button-light" id="today-button">Dziś</button>
@@ -62,7 +62,8 @@
           <select id="block-track"><option value="ifr">IFR Approaches</option><option value="vfr">VFR Traffic Patterns</option></select>
         </label>
         <label class="field">Kolor
-          <select id="block-color"></select>
+          <input id="block-color" type="hidden">
+          <div id="block-color-picker" class="color-picker" role="radiogroup" aria-label="Wybierz kolor bloku"></div>
         </label>
         <label class="field">Początek
           <input id="block-start" type="time" step="900" required>

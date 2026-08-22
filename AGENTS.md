@@ -8,7 +8,7 @@ To lokalna aplikacja do planowania bloków lotu na dwóch niezależnych osiach: 
 
 - `app.py` — serwer HTTP, API, SQLite, walidacja i kopie zapasowe.
 - `static/` — interfejs osi czasu.
-- `seed_demo.py` — generator danych z ostatnich 30 dni.
+- `seed_demo.py` — generator danych z ostatnich dwóch tygodni.
 - `start.sh` / `demo.sh` — uruchomienie produkcyjne i demonstracyjne.
 - `tests/` — testy bez zewnętrznego frameworka.
 

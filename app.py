@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Airport tower timeline server.
+"""Kociołek airport tower timeline server.
 
 The application deliberately uses only Python's standard library and SQLite so it
 can run on a Raspberry Pi without a JavaScript or Python package toolchain.
@@ -40,6 +40,8 @@ DEFAULT_CONFIG = {
     "backup_retention_days": 30,
     "colors": ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#dc2626"],
 }
+LOCK_COLOR = "#dc2626"
+DEFAULT_TRACK_COLORS = {"ifr": "#2563eb", "vfr": "#059669"}
 
 
 class ValidationError(ValueError):
@@ -217,6 +219,22 @@ class TowerApp:
             raise ValidationError("Godzina otwarcia musi być wcześniejsza niż zamknięcia")
         return start, end
 
+    def normal_colors(self) -> list[str]:
+        return [
+            str(color)
+            for color in self.config.get("colors", [])
+            if str(color).lower() != LOCK_COLOR
+        ]
+
+    def default_block_color(self, track: str) -> str:
+        colors = self.normal_colors()
+        preferred = DEFAULT_TRACK_COLORS.get(track)
+        if preferred in colors:
+            return preferred
+        if colors:
+            return colors[0]
+        raise ValidationError("W konfiguracji nie ma dostępnego koloru bloku")
+
     def normalize_block(self, payload: dict[str, Any], existing: sqlite3.Row | None = None) -> dict[str, Any]:
         def value(name: str, default: Any = None) -> Any:
             if name in payload:
@@ -250,8 +268,17 @@ class TowerApp:
         title = str(value("title", "")).strip()
         if not title:
             raise ValidationError("Numer lotu lub opis bloku jest wymagany")
-        color = str(value("color", self.config["colors"][0]))
-        if color not in self.config.get("colors", []):
+        if "color" in payload:
+            color = str(payload["color"])
+        elif existing is not None:
+            color = str(existing["color"])
+        else:
+            color = LOCK_COLOR if locked else self.default_block_color(track)
+        if locked:
+            color = LOCK_COLOR
+        if not locked and color.lower() == LOCK_COLOR:
+            raise ValidationError("Czerwony kolor jest zarezerwowany dla blokad globalnych")
+        if color not in self.normal_colors() and color != LOCK_COLOR:
             raise ValidationError("Wybrany kolor nie jest dostępny w konfiguracji")
         notes = str(value("notes", "") or "").strip()
         return {
@@ -387,7 +414,9 @@ class TowerApp:
             "timezone": self.config["timezone"],
             "opening_hours": self.config["opening_hours"],
             "capacity": self.config["capacity"],
-            "colors": self.config["colors"],
+            "colors": self.normal_colors(),
+            "lock_color": LOCK_COLOR,
+            "default_colors": DEFAULT_TRACK_COLORS,
             "server": self.config["server"],
             "edit_pin_required": True,
         }
@@ -412,7 +441,7 @@ class TowerApp:
 
 
 class TowerHandler(http.server.BaseHTTPRequestHandler):
-    server_version = "AirportTower/1.0"
+    server_version = "Kociolek/1.0"
 
     @property
     def tower(self) -> TowerApp:
@@ -570,7 +599,7 @@ class ThreadingTowerServer(http.server.ThreadingHTTPServer):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Oś czasu wieży lotniska")
+    parser = argparse.ArgumentParser(description="Oś czasu Kociołka")
     parser.add_argument("--config", default="config.json")
     parser.add_argument("--host")
     parser.add_argument("--port", type=int)

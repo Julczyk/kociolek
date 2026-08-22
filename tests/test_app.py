@@ -48,6 +48,21 @@ class TowerAppTests(unittest.TestCase):
         created = self.app.create_block(self.block(start="09:00", end="10:00", title="SECOND"))
         self.assertEqual(created["start"], "09:00")
 
+    def test_track_defaults_and_lock_color_are_enforced(self):
+        ifr_payload = self.block()
+        ifr_payload.pop("color")
+        ifr = self.app.create_block(ifr_payload)
+        vfr_payload = self.block(track="vfr", title="VFR")
+        vfr_payload.pop("color")
+        vfr = self.app.create_block(vfr_payload)
+        self.assertEqual(ifr["color"], "#2563eb")
+        self.assertEqual(vfr["color"], "#059669")
+        with self.assertRaisesRegex(ValidationError, "zarezerwowany"):
+            self.app.create_block(self.block(start="10:00", end="11:00", color="#dc2626"))
+        lock = self.app.create_block(self.block(locked=True, start="12:00", end="13:00", color="#2563eb"))
+        self.assertEqual(lock["color"], "#dc2626")
+        self.assertNotIn("#dc2626", self.app.public_config()["colors"])
+
     def test_global_lock_blocks_both_tracks(self):
         self.app.create_block(self.block(track="vfr", title="VFR", color="#059669"))
         with self.assertRaisesRegex(ValidationError, "globalna"):
