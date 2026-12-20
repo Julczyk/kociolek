@@ -51,9 +51,14 @@
   function updateDateControls() {
     $("#today-button").disabled = state.date === utcDate();
     $("#date-picker").value = state.date;
-    const date = new Date(`${state.date}T12:00:00`);
-    $("#date-caption").textContent = new Intl.DateTimeFormat("pl-PL", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(date);
-    $("#page-title").textContent = `Oś czasu — ${new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "long" }).format(date)}`;
+    const caption = $("#date-caption");
+    if (caption.dateTime !== state.date) {
+      caption.dateTime = state.date;
+      const date = new Date(`${state.date}T12:00:00Z`);
+      caption.textContent = new Intl.DateTimeFormat("pl-PL", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC"
+      }).format(date);
+    }
   }
   function defaultColorForTrack(track) {
     const preferred = state.config.default_colors?.[track];
@@ -130,8 +135,8 @@
   function trackMarkup(track, label, openingStart, openingEnd) {
     const blocks = state.blocks.filter((block) => block.track === track || block.track === "global");
     const capacity = Math.max(state.config.capacity[track], ...blocks.map(block => (block.lanes?.at(-1) ?? 0) + 1));
-    const laneHeight = 59 * 1.5;
-    const eventInset = 4 * 1.5;
+    const laneHeight = 88.5 * 1.5;
+    const eventInset = 6 * 1.5;
     const globalLocks = blocks.filter((block) => block.track === "global");
     const lockRanges = globalLocks.map((block) => {
       const left = (minutes(block.start) / 1440) * 100, width = ((minutes(block.end) - minutes(block.start)) / 1440) * 100;

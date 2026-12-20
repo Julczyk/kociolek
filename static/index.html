@@ -15,12 +15,14 @@
       <strong>Kociołek</strong>
       <img class="tower-mark" src="/logo-wiezy.png" alt="EPLB Tower" width="36" height="36">
     </div>
-    <div class="date-controls" aria-label="Nawigacja po dniach">
-      <button class="button button-light" id="today-button">Dziś</button>
-      <button class="button button-light icon-button" id="previous-day" aria-label="Poprzedni dzień">‹</button>
-      <input id="date-picker" type="date" aria-label="Wybierz datę">
-      <button class="button button-light icon-button" id="next-day" aria-label="Następny dzień">›</button>
-      <span id="date-caption" class="date-caption"></span>
+    <div class="date-controls">
+      <time id="date-caption" class="date-caption" aria-live="polite"></time>
+      <div class="date-navigation" role="group" aria-label="Nawigacja po dniach">
+        <button class="button button-light" id="today-button">Dziś</button>
+        <button class="button button-light icon-button" id="previous-day" aria-label="Poprzedni dzień">‹</button>
+        <input id="date-picker" type="date" aria-label="Wybierz datę">
+        <button class="button button-light icon-button" id="next-day" aria-label="Następny dzień">›</button>
+      </div>
     </div>
     <div class="top-actions">
       <span id="mode-badge" class="mode-badge mode-display">WYŚWIETLANIE</span>
@@ -32,12 +34,7 @@
   <p id="sync-error" class="form-error" role="alert" hidden></p>
   <div id="message" class="message" role="status" aria-live="polite"></div>
   <main class="page" id="calendar">
-    <section class="intro-row">
-      <div>
-        <h1 id="page-title">Oś czasu</h1>
-      </div>
-      <p class="hint" hidden>Kliknij wolne miejsce na osi, aby dodać blok.</p>
-    </section>
+    <p class="hint" hidden>Kliknij wolne miejsce na osi, aby dodać blok.</p>
     <section class="timeline-card">
       <div class="timeline-meta">
         <div><span class="status-dot"></span><span id="opening-label">Godziny otwarcia</span></div>
