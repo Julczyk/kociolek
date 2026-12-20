@@ -11,9 +11,9 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <img class="brand-mark" src="/kociolek.svg" alt="" width="32" height="32">
+      <img class="brand-mark" src="/kociolek.svg" alt="" width="58" height="58">
       <strong>Kociołek</strong>
-      <img class="tower-mark" src="/logo-wiezy.png" alt="EPLB Tower" width="36" height="36">
+      <img class="tower-mark" src="/logo-wiezy.png" alt="EPLB Tower" width="58" height="58">
     </div>
     <div class="date-controls">
       <time id="date-caption" class="date-caption" aria-live="polite"></time>
@@ -52,8 +52,8 @@
     </section>
     <button id="add-block" class="button button-primary" hidden>＋ Dodaj blok</button>
     <section class="legend-card">
-      <span><i class="legend-swatch legend-ifr"></i> IFR Approaches</span>
-      <span><i class="legend-swatch legend-vfr"></i> VFR Traffic Patterns</span>
+      <span><i class="legend-swatch legend-ifr"></i> IFR</span>
+      <span><i class="legend-swatch legend-vfr"></i> VFR</span>
       <span><i class="legend-swatch legend-lock">▣</i> blokada</span>
       <span class="legend-note">Czerwona linia oznacza bieżący czas</span>
     </section>
@@ -82,12 +82,20 @@
           <input id="block-color" type="hidden">
           <div id="block-color-picker" class="color-picker" role="radiogroup" aria-label="Wybierz kolor bloku"></div>
         </div>
-        <label class="field">Początek<select id="block-start" required></select></label>
-        <label class="field">Koniec<select id="block-end" required></select></label>
+        <label class="field">Początek
+          <input id="block-start" list="block-start-times" type="text" placeholder="HH:MM"
+            pattern="(?:[01][0-9]|2[0-3]):(?:00|15|30|45)" title="Podaj godzinę HH:MM z dokładnością do kwadransa" required>
+        </label>
+        <label class="field">Koniec
+          <input id="block-end" list="block-end-times" type="text" placeholder="HH:MM"
+            pattern="(?:(?:[01][0-9]|2[0-3]):(?:00|15|30|45)|24:00)" title="Podaj godzinę HH:MM z dokładnością do kwadransa" required>
+        </label>
         <label class="field field-wide">Notatka (opcjonalnie)
           <textarea id="block-notes" maxlength="255" rows="3" placeholder="Dodatkowe informacje dla operatora"></textarea>
         </label>
       </div>
+      <datalist id="block-start-times"></datalist>
+      <datalist id="block-end-times"></datalist>
       <p id="block-form-error" class="form-error"></p>
       <div class="dialog-actions"><button type="button" id="delete-block" class="button button-danger">Usuń</button><span></span><button type="button" class="button button-light" data-close="block-dialog">Anuluj</button><button type="submit" class="button button-primary">Zapisz</button></div>
     </form>

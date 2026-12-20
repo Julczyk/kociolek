@@ -128,11 +128,11 @@
     const offset = timeline.scrollLeft;
     const now = new Date(); const today = utcDate();
     const nowLine = state.date === today ? `<div class="now-line" style="left:${((now.getUTCHours() * 60 + now.getUTCMinutes()) / 1440) * 100}%"></div>` : "";
-    timeline.innerHTML = `<div class="timeline-inner" style="--zoom:${state.zoom}"><div class="time-ruler"></div>${trackMarkup("ifr", "IFR Approaches", openingStart, openingEnd)}${trackMarkup("vfr", "VFR Traffic Patterns", openingStart, openingEnd)}<div class="clock-area">${nowLine}</div></div>`;
+    timeline.innerHTML = `<div class="timeline-inner" style="--zoom:${state.zoom}"><div class="time-ruler"></div>${trackMarkup("ifr", openingStart, openingEnd)}${trackMarkup("vfr", openingStart, openingEnd)}<div class="clock-area">${nowLine}</div></div>`;
     updateScale();
     timeline.scrollLeft = offset;
   }
-  function trackMarkup(track, label, openingStart, openingEnd) {
+  function trackMarkup(track, openingStart, openingEnd) {
     const blocks = state.blocks.filter((block) => block.track === track || block.track === "global");
     const capacity = Math.max(state.config.capacity[track], ...blocks.map(block => (block.lanes?.at(-1) ?? 0) + 1));
     const laneHeight = 88.5 * 1.5;
@@ -156,10 +156,11 @@
         style="left:${left}%;width:${width}%;top:${eventInset + lane * laneHeight}px;height:${size * laneHeight - 2 * eventInset}px;background:${escapeHtml(block.color)}">
         <span class="event-title">${escapeHtml(block.title)}</span></button>`).join("");
     }).join("");
-    const watermark = track === "ifr"
-      ? `<svg class="track-watermark" viewBox="0 0 160 160" aria-hidden="true"><rect x="22" y="22" width="116" height="116" rx="10"></rect><circle cx="80" cy="80" r="36"></circle><path d="M80 44v72M44 80h72M54.5 54.5l51 51M105.5 54.5l-51 51"></path><circle class="watermark-fill" cx="80" cy="80" r="5"></circle></svg>`
-      : `<svg class="track-watermark" viewBox="0 0 160 160" aria-hidden="true"><path d="M38 45 57 40c8-2 16 3 18 11l11 48c2 9-4 18-13 20l-8 2c-9 2-17-4-19-13L35 63c-2-8 1-16 3-18ZM122 45 103 40c-8-2-16 3-18 11l-11 48c-2 9 4 18 13 20l8 2c9 2 17-4 19-13l11-45c2-8-1-16-3-18Z"></path><path d="M69 54c7-5 15-5 22 0M65 78h30"></path><circle cx="53" cy="65" r="9"></circle><circle cx="107" cy="65" r="9"></circle></svg>`;
-    return `<div class="track track-${track}" style="--lane-height:${laneHeight}px;--track-height:${capacity * laneHeight}px"><div class="track-label">${label}</div><div class="track-area" style="--opening-start:${(openingStart / 1440) * 100}%;--opening-end:${(openingEnd / 1440) * 100}%">${watermark}${lockRanges}<div class="slot-hit" data-track="${track}"></div>${events}</div></div>`;
+    const label = track.toUpperCase();
+    return `<div class="track track-${track}" role="group" aria-label="${label}" style="--lane-height:${laneHeight}px;--track-height:${capacity * laneHeight}px"><div class="track-area" style="--opening-start:${(openingStart / 1440) * 100}%;--opening-end:${(openingEnd / 1440) * 100}%"><span class="track-watermark" aria-hidden="true">${label}</span>${lockRanges}<div class="slot-hit" data-track="${track}"></div>${events}</div></div>`;
+  }
+  function defaultBlockEnd(start) {
+    return clock(Math.min(minutes(start) + 60, minutes(state.config.opening_hours.end)));
   }
   function openBlockForm(block = null, track = "ifr", start = "06:00") {
     if (!state.config || (!state.editing && !block)) return;
@@ -182,7 +183,7 @@
     $("#block-track").value = block?.track || track;
     $("#block-color").value = block?.color || defaultColorForTrack(track);
     $("#block-start").value = block?.start || start;
-    $("#block-end").value = block?.end || clock(Math.min(minutes(start) + 15, minutes(state.config.opening_hours.end)));
+    $("#block-end").value = block?.end || defaultBlockEnd(start);
 
     $("#block-notes").value = block?.notes || "";
     $("#block-form .form-grid").querySelectorAll("input, select, textarea, button").forEach(field => {
@@ -365,18 +366,24 @@
     $("#login-form").addEventListener("submit", login);
     $("#back").addEventListener("click", () => showSettings(false));
     $("#settings-form").addEventListener("submit", saveSettings);
+    $("#block-start").addEventListener("input", (event) => {
+      if (event.target.validity.valid) {
+        $("#block-end").value = defaultBlockEnd(event.target.value);
+      }
+    });
     $("#category").onchange = () => updateFields(true);
     $("#block-track").onchange = () => { $("#width").value = 1; updateFields(); };
     $("#block-color-picker").onclick = event => {
       const choice = event.target.closest(".color-choice");
       if (choice && state.editing && $("#category").value !== "lock") setBlockColor(choice.dataset.color);
     };
-    for (const field of ["block-start", "block-end", "opening-start", "opening-end"]) {
-      const end = field.endsWith("end");
-      for (let i = 0; i < 96; i++) {
-        const total = (i + Number(end)) * 15;
-        $("#" + field).add(new Option(zulu(total), clock(total)));
-      }
+    for (let i = 0; i < 96; i++) {
+      const start = i * 15;
+      const end = start + 15;
+      $("#block-start-times").append(new Option(clock(start)));
+      $("#block-end-times").append(new Option(clock(end)));
+      $("#opening-start").add(new Option(zulu(start), clock(start)));
+      $("#opening-end").add(new Option(zulu(end), clock(end)));
     }
     wireZoom();
     document.addEventListener("click", (event) => {
