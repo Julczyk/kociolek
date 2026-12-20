@@ -73,21 +73,23 @@
         <label class="field" id="track-field">Oś
           <select id="block-track"><option value="ifr">IFR</option><option value="vfr">VFR</option><option value="global">Globalna · obie osie</option></select>
         </label>
-        <label class="field" id="width-field">Szerokość (miejsca)
-          <input type="number" id="width" min="1" step="1" required>
-        </label>
         <div class="field field-wide" id="color-field">Kolor
           <input id="block-color" type="hidden">
           <div id="block-color-picker" class="color-picker" role="radiogroup" aria-label="Wybierz kolor bloku"></div>
         </div>
-        <div class="field">
-          <span id="block-start-label">Początek</span>
-          <div class="time-wheel" id="block-start" role="spinbutton" aria-labelledby="block-start-label" tabindex="0"></div>
+        <div class="field-wide block-times">
+          <div class="field">
+            <span id="block-start-label">Początek</span>
+            <div class="time-wheel" id="block-start" role="spinbutton" aria-labelledby="block-start-label" tabindex="0"></div>
+          </div>
+          <div class="field">
+            <span id="block-end-label">Koniec</span>
+            <div class="time-wheel" id="block-end" role="spinbutton" aria-labelledby="block-end-label" tabindex="0"></div>
+          </div>
         </div>
-        <div class="field">
-          <span id="block-end-label">Koniec</span>
-          <div class="time-wheel" id="block-end" role="spinbutton" aria-labelledby="block-end-label" tabindex="0"></div>
-        </div>
+        <label class="field" id="width-field">Szerokość (miejsca)
+          <input type="number" id="width" min="1" step="1" required>
+        </label>
         <label class="field field-wide">Notatka (opcjonalnie)
           <textarea id="block-notes" maxlength="255" rows="3" placeholder="Dodatkowe informacje dla operatora"></textarea>
         </label>

@@ -84,6 +84,7 @@ h2 { font-size: 21px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .field { display: flex; flex-direction: column; gap: 6px; color: #526176; font-size: 12px; font-weight: 700; }
 .field-wide { grid-column: 1 / -1; }
+.block-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
 .field input, .field select, .field textarea { width: 100%; padding: 10px; border: 1px solid #d7dfea; border-radius: 7px; outline: 0; color: var(--ink); background: #fff; font-size: 13px; font-weight: 500; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px #dbeafe; }
 .time-wheel {
@@ -147,6 +148,7 @@ h2 { font-size: 21px; }
   .date-caption { flex-basis: 100%; }
   .button { padding: 9px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .block-times { gap: 10px; }
   .timeline-meta { flex-wrap: wrap; gap: 6px; }
   .hint, .mode-badge { display: none; }
   .zoom button { padding: 8px; }
