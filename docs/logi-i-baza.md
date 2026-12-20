@@ -22,4 +22,4 @@ Aplikacja używa pliku `data/tower.db`. SQLite zapewnia indeksowanie i transakcj
 
 Serwer w tle zapisuje spójną kopię bazy i tabeli audytu w pliku `backups/tower-RRRR-MM-DD.db`. Plik powstaje przy pierwszym uruchomieniu danego dnia, a podczas pracy serwer utworzy kolejny po północy UTC. Ustawienie `backup_interval_hours` pozwala odświeżać kopię w ciągu dnia.
 
-Domyślna retencja kopii dziennych wynosi 30 dni. Kopie sprzed migracji, nazwane `before-utc-*.db`, są zachowywane poza automatyczną retencją. Konfigurację z pliku `config.json` archiwizuje się osobno.
+Domyślna retencja kopii dziennych wynosi 30 dni. Kopie sprzed migracji, nazwane `before-utc-*.db`, są zachowywane poza automatyczną retencją. Konfigurację z pliku `config.json` archiwizuje się osobno. [Aktualizacja starszej instalacji do UTC](migracja-utc.md)

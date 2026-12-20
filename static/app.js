@@ -204,6 +204,16 @@
       const next = Math.min(values.length - 1, Math.max(0, Math.round(element.scrollTop / rowHeight())));
       if (next !== index) select(next, true);
     });
+    element.addEventListener("wheel", event => {
+      if (!canChange() || !event.deltaY || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const direction = Math.sign(event.deltaY);
+      const target = values[index] + direction * 30;
+      const next = direction > 0
+        ? values.findIndex(value => value >= target)
+        : values.findLastIndex(value => value <= target);
+      move(next === -1 && direction > 0 ? values.length - 1 : next, true);
+    }, {passive: false});
     element.addEventListener("click", event => {
       const next = options.indexOf(event.target);
       if (canChange() && next !== -1) move(next, true);
@@ -364,8 +374,16 @@
     const ruler = $(".time-ruler");
     if (!ruler || !ruler.clientWidth) return;
     const pxHour = ruler.clientWidth / 24;
-    const minLabelSpacing = 45;
-    const step = [15, 30, 60, 120].find(minutes => pxHour * minutes / 60 >= minLabelSpacing) ?? 120;
+    let label = ruler.querySelector(".time-label");
+    if (!label) {
+      label = document.createElement("span");
+      label.className = "time-label";
+      label.textContent = zulu(0);
+      ruler.append(label);
+    }
+    // Leave at least one label's width of whitespace between neighboring labels.
+    const minLabelSpacing = 2 * label.getBoundingClientRect().width;
+    const step = [15, 30, 60, 120, 240].find(minutes => pxHour * minutes / 60 >= minLabelSpacing) ?? 240;
     const grid = pxHour >= 480 ? 1 : pxHour >= 120 ? 5 : 15;
     $(".timeline-inner").style.setProperty("--division", grid / 1440 * 100 + "%");
     if (ruler.dataset.step !== String(step)) {
