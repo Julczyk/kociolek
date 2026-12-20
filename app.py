@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
+from contextlib import closing, contextmanager
 import http.cookies
 import http.server
 import json
 import logging
-import os
+from logging.handlers import RotatingFileHandler
+import re
 import secrets
-import shutil
+from zoneinfo import ZoneInfo
 import sqlite3
 import threading
 import time
@@ -29,7 +30,7 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DEFAULT_CONFIG = {
     "server": {"host": "0.0.0.0", "port": 8080},
-    "timezone": "Europe/Warsaw",
+    "timezone": "UTC",
     "opening_hours": {"start": "06:00", "end": "22:00"},
     "capacity": {"ifr": 2, "vfr": 3},
     "edit_pin": "1234",
@@ -65,7 +66,9 @@ def atomic_json_write(path: Path, value: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-def parse_clock(value: str) -> int:
+def parse_clock(value: str, *, end=False) -> int:
+    if end and value == "24:00":
+        return 1440
     try:
         hours, minutes = value.split(":")
         hours_i, minutes_i = int(hours), int(minutes)
@@ -114,11 +117,13 @@ class TowerApp:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logging.getLogger("tower")
         if not self.logger.handlers:
-            handler = logging.FileHandler(self.log_dir / "app.log", encoding="utf-8")
+            handler = RotatingFileHandler(self.log_dir / "app.log", maxBytes=2_000_000, backupCount=4, encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
             self.logger.addHandler(handler)
             self.logger.setLevel(logging.INFO)
-        self.session_token = secrets.token_urlsafe(32)
+        self.sessions: dict[str, float] = {}
+        self.session_lock = threading.Lock()
+        self.failed_logins: dict[str, list[float]] = {}
         self._backup_lock = threading.Lock()
         self.initialize_database()
 
@@ -132,8 +137,16 @@ class TowerApp:
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
+    @contextmanager
+    def transaction(self, write=False):
+        with closing(self.connect()) as connection, connection:
+            if write:
+                # Reserve the writer before reading availability or current values.
+                connection.execute("BEGIN IMMEDIATE")
+            yield connection
+
     def initialize_database(self) -> None:
-        with self.connect() as connection:
+        with self.transaction() as connection:
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS blocks (
@@ -160,50 +173,72 @@ class TowerApp:
                 """
             )
 
-    def local_now(self) -> dt.datetime:
-        # ZoneInfo is part of Python's standard library. If a minimal Pi image
-        # lacks the zone database, local system time remains a safe fallback.
-        try:
-            from zoneinfo import ZoneInfo
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(blocks)")}
+            if "width" not in columns:
+                rows = connection.execute("SELECT * FROM blocks").fetchall()
+                if rows:
+                    self.backup_dir.mkdir(parents=True, exist_ok=True)
+                    backup = self.backup_dir / f"before-utc-{time.time_ns()}.db"
+                    with closing(self.connect()) as source, closing(sqlite3.connect(backup)) as dest:
+                        source.backup(dest)
+                    self._convert_times(connection, rows)
+                connection.execute("ALTER TABLE blocks ADD COLUMN width INTEGER NOT NULL DEFAULT 1")
+                connection.execute("ALTER TABLE blocks ADD COLUMN aircraft_type TEXT NOT NULL DEFAULT ''")
+        self.config["timezone"] = "UTC"
 
-            return dt.datetime.now(ZoneInfo(self.config.get("timezone", "Europe/Warsaw")))
-        except Exception:  # pragma: no cover - only for minimal system images
-            return dt.datetime.now().astimezone()
+    def _convert_times(self, connection, rows):
+        zone = ZoneInfo(self.config["timezone"])
 
-    def log_action(self, action: str, block_id: int | None = None, details: str = "") -> None:
-        now = dt.datetime.now(dt.timezone.utc).isoformat()
-        with self.connect() as connection:
+        def utc_time(row, field):
+            local = dt.datetime.fromisoformat(row["date"]) + dt.timedelta(minutes=row[field])
+            aware = local.replace(tzinfo=zone)
+            if aware.utcoffset() != aware.replace(fold=1).utcoffset():
+                raise RuntimeError(f"Zmiana czasu w bloku {row['id']}. Sprawdź godzinę przed migracją.")
+            return aware.astimezone(dt.timezone.utc)
+
+        for row in rows:
+            start = utc_time(row, "start_minute")
+            end = utc_time(row, "end_minute")
+            midnight = start.replace(hour=0, minute=0) + dt.timedelta(days=1)
             connection.execute(
-                "INSERT INTO audit_log(created_at, action, block_id, details) VALUES (?, ?, ?, ?)",
-                (now, action, block_id, details),
+                "UPDATE blocks SET date=?, start_minute=?, end_minute=? WHERE id=?",
+                (start.date().isoformat(), start.hour * 60 + start.minute,
+                 1440 if end >= midnight else end.hour * 60 + end.minute, row["id"]),
             )
+            if end > midnight:
+                connection.execute(
+                    """INSERT INTO blocks(date, track, start_minute, end_minute, title, color, locked,
+                       notes, created_at, updated_at)
+                       SELECT ?, track, 0, ?, title, color, locked, notes, created_at, updated_at
+                       FROM blocks WHERE id=?""",
+                    (end.date().isoformat(), end.hour * 60 + end.minute, row["id"]),
+                )
+
+    def utc_now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone.utc)
+
+    def log_action(self, connection, action: str, block_id: int | None = None, details: str = "") -> None:
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        connection.execute(
+            "INSERT INTO audit_log(created_at, action, block_id, details) VALUES (?, ?, ?, ?)",
+            (now, action, block_id, details),
+        )
         self.logger.info("%s block=%s %s", action, block_id or "-", details)
 
     def maybe_backup(self, force: bool = False) -> None:
         with self._backup_lock:
             self.backup_dir.mkdir(parents=True, exist_ok=True)
-            today = self.local_now().date().isoformat()
+            today = self.utc_now().date().isoformat()
             daily = self.backup_dir / f"tower-{today}.db"
-            if force or not daily.exists():
+            interval = max(1, float(self.config["backup_interval_hours"])) * 3600
+            if force or not daily.exists() or time.time() - daily.stat().st_mtime >= interval:
                 temporary = daily.with_suffix(".db.tmp")
-                source = self.connect()
-                destination = sqlite3.connect(temporary)
-                try:
+                with closing(self.connect()) as source, closing(sqlite3.connect(temporary)) as destination:
                     source.backup(destination)
-                    destination.close()
-                    source.close()
-                    temporary.replace(daily)
-                    self.logger.info("Utworzono kopię %s", daily)
-                finally:
-                    try:
-                        source.close()
-                    except Exception:
-                        pass
-                    try:
-                        destination.close()
-                    except Exception:
-                        pass
-            cutoff = self.local_now().date() - dt.timedelta(days=int(self.config.get("backup_retention_days", 30)))
+                temporary.replace(daily)
+                self.logger.info("Utworzono kopię %s", daily)
+            cutoff = self.utc_now().date() - dt.timedelta(days=int(self.config.get("backup_retention_days", 30)))
             for path in self.backup_dir.glob("tower-*.db"):
                 try:
                     backup_date = dt.date.fromisoformat(path.stem.removeprefix("tower-"))
@@ -212,9 +247,17 @@ class TowerApp:
                 if backup_date < cutoff:
                     path.unlink(missing_ok=True)
 
+    def backup_loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            try:
+                self.maybe_backup()
+            except (OSError, sqlite3.Error, ValueError, TypeError):
+                self.logger.exception("Błąd kopii zapasowej")
+            stop.wait(60)
+
     def opening_range(self) -> tuple[int, int]:
         start = parse_clock(self.config["opening_hours"]["start"])
-        end = parse_clock(self.config["opening_hours"]["end"])
+        end = parse_clock(self.config["opening_hours"]["end"], end=True)
         if start >= end:
             raise ValidationError("Godzina otwarcia musi być wcześniejsza niż zamknięcia")
         return start, end
@@ -239,7 +282,7 @@ class TowerApp:
         def value(name: str, default: Any = None) -> Any:
             if name in payload:
                 return payload[name]
-            if existing is not None:
+            if existing is not None and name in existing.keys():
                 return existing[name]
             return default
 
@@ -249,15 +292,18 @@ class TowerApp:
         except (TypeError, ValueError) as exc:
             raise ValidationError("Data musi mieć format YYYY-MM-DD") from exc
         track = str(value("track", "ifr")).lower()
+        if "locked" in payload and not isinstance(payload["locked"], bool):
+            raise ValidationError("Blokada wymaga wartości logicznej")
         locked = bool(value("locked", False))
-        if locked:
+        # Legacy clients send locked=true without an explicit width for global locks.
+        if locked and "width" not in payload and (existing is None or not existing["locked"]):
             track = "global"
-        if track not in {"ifr", "vfr", "global"}:
+        if track not in {"ifr", "vfr"} and not (locked and track == "global"):
             raise ValidationError("Nieprawidłowa oś czasu")
         start_value = value("start", clock(existing["start_minute"]) if existing else None)
         end_value = value("end", clock(existing["end_minute"]) if existing else None)
         start = parse_clock(str(start_value))
-        end = parse_clock(str(end_value))
+        end = parse_clock(str(end_value), end=True)
         opening_start, opening_end = self.opening_range()
         if start >= end:
             raise ValidationError("Początek musi być wcześniejszy niż koniec")
@@ -265,31 +311,48 @@ class TowerApp:
             raise ValidationError(
                 f"Blok musi mieścić się w godzinach otwarcia ({clock(opening_start)}–{clock(opening_end)})"
             )
-        title = str(value("title", "")).strip()
-        if not title:
-            raise ValidationError("Numer lotu lub opis bloku jest wymagany")
+        title = value("title", "")
+        notes = value("notes", "")
+        width = value("width", 1) if locked and track != "global" else 1
+        if type(width) is not int or width < 1 or (track != "global" and width > self.config["capacity"][track]):
+            raise ValidationError("Szerokość musi mieścić się w pojemności osi")
+        aircraft = "" if locked else value("aircraft_type", "")
+        if not isinstance(aircraft, str) or not re.fullmatch(r"[a-zA-Z0-9]{0,6}", aircraft):
+            raise ValidationError("A/C Type może zawierać do 6 liter lub cyfr")
+        if not isinstance(title, str) or not title.strip():
+            raise ValidationError("Podaj nazwę lub callsign")
+        title = title.strip()
+        legacy = existing is not None and existing["title"] == title and existing["locked"] == locked
+        if not legacy:
+            if locked and (len(title) > 10 or not all(c.isalnum() or c in " -" for c in title)):
+                raise ValidationError("Nazwa do 10 znaków, użyj liter, cyfr, spacji lub myślnika")
+            if not locked and not re.fullmatch(r"(?=.*[A-Za-z0-9])[A-Za-z0-9-]{1,10}", title):
+                raise ValidationError("Callsign do 10 znaków, użyj liter A–Z, cyfr lub myślnika")
+        if not isinstance(notes, str) or (len(notes) > 255 and (existing is None or existing["notes"] != notes)):
+            raise ValidationError("Uwagi mogą zawierać do 255 znaków")
         if "color" in payload:
             color = str(payload["color"])
-        elif existing is not None:
+        elif existing is not None and existing["locked"] == locked:
             color = str(existing["color"])
         else:
             color = LOCK_COLOR if locked else self.default_block_color(track)
         if locked:
             color = LOCK_COLOR
         if not locked and color.lower() == LOCK_COLOR:
-            raise ValidationError("Czerwony kolor jest zarezerwowany dla blokad globalnych")
+            raise ValidationError("Czerwony kolor jest zarezerwowany dla blokad")
         if color not in self.normal_colors() and color != LOCK_COLOR:
             raise ValidationError("Wybrany kolor nie jest dostępny w konfiguracji")
-        notes = str(value("notes", "") or "").strip()
         return {
             "date": date_obj.isoformat(),
             "track": track,
             "start_minute": start,
             "end_minute": end,
-            "title": title[:120],
+            "title": title,
             "color": color,
             "locked": 1 if locked else 0,
-            "notes": notes[:500],
+            "notes": notes.strip(),
+            "width": width,
+            "aircraft_type": aircraft.upper(),
         }
 
     def _rows_for_date(self, connection: sqlite3.Connection, date_value: str) -> list[sqlite3.Row]:
@@ -311,11 +374,12 @@ class TowerApp:
             raise ValidationError("W tym czasie istnieje globalna blokada")
         same_track = [row for row in overlapping if row["track"] == candidate["track"]]
         capacity = int(self.config["capacity"][candidate["track"]])
-        points: list[tuple[int, int]] = [(candidate["start_minute"], 1), (candidate["end_minute"], -1)]
+        points: list[tuple[int, int]] = [(candidate["start_minute"], candidate["width"]), (candidate["end_minute"], -candidate["width"])]
         for row in same_track:
-            points.extend(((row["start_minute"], 1), (row["end_minute"], -1)))
+            points.extend(((max(candidate["start_minute"], row["start_minute"]), row["width"]),
+                           (min(candidate["end_minute"], row["end_minute"]), -row["width"])))
         active = 0
-        for _, delta in sorted(points, key=lambda point: (point[0], 0 if point[1] == -1 else 1)):
+        for _, delta in sorted(points):
             active += delta
             if active > capacity:
                 raise ValidationError(f"Brak wolnego miejsca na osi {candidate['track'].upper()} (limit {capacity})")
@@ -332,82 +396,102 @@ class TowerApp:
             "locked": bool(row["locked"]),
             "notes": row["notes"],
             "lane": lane,
+            "width": row["width"],
+            "aircraft_type": row["aircraft_type"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
 
     def list_blocks(self, date_value: str) -> list[dict[str, Any]]:
         try:
-            dt.date.fromisoformat(date_value)
+            date_value = dt.date.fromisoformat(date_value).isoformat()
         except ValueError as exc:
             raise ValidationError("Nieprawidłowa data") from exc
-        with self.connect() as connection:
+        with self.transaction() as connection:
             rows = self._rows_for_date(connection, date_value)
-        lanes: dict[str, list[tuple[int, int, int]]] = {"ifr": [], "vfr": []}
-        result: list[dict[str, Any]] = []
+        return self._assign_lanes(rows)
+
+    def _assign_lanes(self, rows):
+        # Prefer continuous rows. Fragmented space can still accommodate a
+        # multi-place lock, so expose its actual rows to the renderer.
+        ends = {track: [0] * limit for track, limit in self.config["capacity"].items()}
+        result = []
         for row in rows:
-            if row["track"] == "global":
-                result.append(self._serialize(row, 0))
-                continue
-            occupied = lanes[row["track"]]
-            lane = 0
-            # A lane is reusable only when no existing block in that lane overlaps.
-            while any(
-                existing_lane == lane
-                and intervals_overlap(row["start_minute"], row["end_minute"], start, end)
-                for start, end, existing_lane in [(s, e, l) for s, e, l in occupied]
-            ):
-                lane += 1
-            occupied.append((row["start_minute"], row["end_minute"], lane))
-            result.append(self._serialize(row, lane))
+            block = self._serialize(row)
+            if row["track"] != "global":
+                occupied = ends[row["track"]]
+                free = [i for i, end in enumerate(occupied) if end <= row["start_minute"]]
+                width = row["width"]
+                while len(free) < width:
+                    free.append(len(occupied))
+                    occupied.append(0)
+                lanes = free[:width]
+                for i in range(len(free) - width + 1):
+                    if free[i + width - 1] == free[i] + width - 1:
+                        lanes = free[i:i + width]
+                        break
+                for lane in lanes:
+                    occupied[lane] = row["end_minute"]
+                block.update(lane=lanes[0], lanes=lanes)
+            result.append(block)
         return result
 
     def create_block(self, payload: dict[str, Any]) -> dict[str, Any]:
-        candidate = self.normalize_block(payload)
-        now = dt.datetime.now(dt.timezone.utc).isoformat()
-        with self.connect() as connection:
+        with self.transaction(write=True) as connection:
+            candidate = self.normalize_block(payload)
+            now = dt.datetime.now(dt.timezone.utc).isoformat()
             self._assert_no_conflict(connection, candidate, None)
             cursor = connection.execute(
-                """INSERT INTO blocks(date, track, start_minute, end_minute, title, color, locked, notes, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO blocks(date, track, start_minute, end_minute, title, color, locked, notes, width, aircraft_type, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     candidate["date"], candidate["track"], candidate["start_minute"], candidate["end_minute"],
-                    candidate["title"], candidate["color"], candidate["locked"], candidate["notes"], now, now,
+                    candidate["title"], candidate["color"], candidate["locked"], candidate["notes"],
+                    candidate["width"], candidate["aircraft_type"], now, now,
                 ),
             )
             block_id = cursor.lastrowid
-        self.log_action("create", block_id, candidate["title"])
-        return next(block for block in self.list_blocks(candidate["date"]) if block["id"] == block_id)
+            self.log_action(connection, "create", block_id, candidate["title"])
+            rows = self._rows_for_date(connection, candidate["date"])
+            return next(block for block in self._assign_lanes(rows) if block["id"] == block_id)
 
     def get_block_row(self, block_id: int) -> sqlite3.Row | None:
-        with self.connect() as connection:
+        with self.transaction() as connection:
             return connection.execute("SELECT * FROM blocks WHERE id = ?", (block_id,)).fetchone()
 
     def update_block(self, block_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-        existing = self.get_block_row(block_id)
-        if existing is None:
-            raise KeyError(block_id)
-        candidate = self.normalize_block(payload, existing)
-        now = dt.datetime.now(dt.timezone.utc).isoformat()
-        with self.connect() as connection:
+        with self.transaction(write=True) as connection:
+            existing = connection.execute("SELECT * FROM blocks WHERE id = ?", (block_id,)).fetchone()
+            if existing is None:
+                raise KeyError(block_id)
+            if payload.get("updated_at", existing["updated_at"]) != existing["updated_at"]:
+                raise ValidationError("Blok został zmieniony. Zamknij panel i otwórz go ponownie.")
+            candidate = self.normalize_block(payload, existing)
+            now = dt.datetime.now(dt.timezone.utc).isoformat()
             self._assert_no_conflict(connection, candidate, block_id)
             connection.execute(
-                """UPDATE blocks SET date=?, track=?, start_minute=?, end_minute=?, title=?, color=?, locked=?, notes=?, updated_at=?
+                """UPDATE blocks SET date=?, track=?, start_minute=?, end_minute=?, title=?, color=?, locked=?, notes=?, width=?, aircraft_type=?, updated_at=?
                    WHERE id=?""",
                 (
                     candidate["date"], candidate["track"], candidate["start_minute"], candidate["end_minute"],
-                    candidate["title"], candidate["color"], candidate["locked"], candidate["notes"], now, block_id,
+                    candidate["title"], candidate["color"], candidate["locked"], candidate["notes"],
+                    candidate["width"], candidate["aircraft_type"], now, block_id,
                 ),
             )
-        self.log_action("update", block_id, candidate["title"])
-        return next(block for block in self.list_blocks(candidate["date"]) if block["id"] == block_id)
+            self.log_action(connection, "update", block_id, candidate["title"])
+            rows = self._rows_for_date(connection, candidate["date"])
+            return next(block for block in self._assign_lanes(rows) if block["id"] == block_id)
 
-    def delete_block(self, block_id: int) -> None:
-        with self.connect() as connection:
+    def delete_block(self, block_id: int, version=None) -> None:
+        with self.transaction(write=True) as connection:
+            if version is not None:
+                row = connection.execute("SELECT updated_at FROM blocks WHERE id=?", (block_id,)).fetchone()
+                if row and row["updated_at"] != version:
+                    raise ValidationError("Blok został zmieniony. Sprawdź go przed usunięciem.")
             cursor = connection.execute("DELETE FROM blocks WHERE id = ?", (block_id,))
-        if cursor.rowcount == 0:
-            raise KeyError(block_id)
-        self.log_action("delete", block_id)
+            if cursor.rowcount == 0:
+                raise KeyError(block_id)
+            self.log_action(connection, "delete", block_id)
 
     def public_config(self) -> dict[str, Any]:
         return {
@@ -422,21 +506,25 @@ class TowerApp:
         }
 
     def update_config(self, payload: dict[str, Any]) -> dict[str, Any]:
-        opening = payload.get("opening_hours", self.config["opening_hours"])
-        capacity = payload.get("capacity", self.config["capacity"])
-        start = parse_clock(str(opening.get("start")))
-        end = parse_clock(str(opening.get("end")))
-        if start >= end:
-            raise ValidationError("Godzina otwarcia musi być wcześniejsza niż zamknięcia")
-        try:
-            if not (1 <= int(capacity["ifr"]) <= 10 and 1 <= int(capacity["vfr"]) <= 10):
-                raise ValueError
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValidationError("Pojemność musi być liczbą od 1 do 10") from exc
-        self.config["opening_hours"] = {"start": clock(start), "end": clock(end)}
-        self.config["capacity"] = {"ifr": int(capacity["ifr"]), "vfr": int(capacity["vfr"])}
-        atomic_json_write(self.config_path, self.config)
-        self.log_action("config", details=json.dumps({"opening_hours": self.config["opening_hours"], "capacity": self.config["capacity"]}))
+        with self.transaction(write=True) as connection:
+            opening = payload.get("opening_hours", self.config["opening_hours"])
+            capacity = payload.get("capacity", self.config["capacity"])
+            if not isinstance(opening, dict) or not isinstance(capacity, dict):
+                raise ValidationError("Nieprawidłowy format ustawień")
+            start = parse_clock(str(opening.get("start")))
+            end = parse_clock(str(opening.get("end")), end=True)
+            if start >= end:
+                raise ValidationError("Godzina otwarcia musi być wcześniejsza niż zamknięcia")
+            try:
+                if any(type(capacity[k]) is not int or not 1 <= capacity[k] <= 10 for k in ("ifr", "vfr")):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValidationError("Pojemność musi być liczbą od 1 do 10") from exc
+            updated = dict(self.config, opening_hours={"start": clock(start), "end": clock(end)},
+                           capacity={"ifr": int(capacity["ifr"]), "vfr": int(capacity["vfr"])})
+            atomic_json_write(self.config_path, updated)
+            self.config = updated
+            self.log_action(connection, "config", details=json.dumps({"opening_hours": self.config["opening_hours"], "capacity": self.config["capacity"]}))
         return self.public_config()
 
 
@@ -467,7 +555,7 @@ class TowerHandler(http.server.BaseHTTPRequestHandler):
     def read_json(self) -> dict[str, Any]:
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if length > 100_000:
+            if not 0 <= length <= 100_000:
                 raise ValidationError("Żądanie jest zbyt duże")
             body = self.rfile.read(length)
             value = json.loads(body.decode("utf-8")) if body else {}
@@ -477,9 +565,41 @@ class TowerHandler(http.server.BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValidationError("Nieprawidłowy JSON") from exc
 
-    def authenticated(self) -> bool:
+    def session_cookie(self) -> str:
         cookies = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        return cookies.get("tower_session") is not None and cookies["tower_session"].value == self.tower.session_token
+        return cookies["tower_session"].value if "tower_session" in cookies else ""
+
+    def login(self, supplied) -> str | None:
+        pin = str(self.tower.config.get("edit_pin", ""))
+        address = self.client_address[0]
+        with self.tower.session_lock:
+            now = time.monotonic()
+            failures = self.tower.failed_logins
+            for key in list(failures):
+                failures[key] = [t for t in failures[key] if now - t < 60]
+                if not failures[key]:
+                    del failures[key]
+            if len(failures.get(address, [])) >= 5:
+                status, error = 429, "Zbyt wiele prób. Spróbuj ponownie za minutę."
+            elif not pin or not secrets.compare_digest(str(supplied).encode(), pin.encode()):
+                failures.setdefault(address, []).append(now)
+                status, error = 401, "Nieprawidłowy PIN"
+            else:
+                failures.pop(address, None)
+                token = secrets.token_urlsafe(32)
+                sessions = self.tower.sessions
+                for key in list(sessions):
+                    if sessions[key] <= now:
+                        del sessions[key]
+                sessions.pop(self.session_cookie(), None)
+                sessions[token] = now + 28800
+                return token
+        self.send_error_json(status, error)
+        return None
+
+    def authenticated(self) -> bool:
+        with self.tower.session_lock:
+            return self.tower.sessions.get(self.session_cookie(), 0) > time.monotonic()
 
     def require_auth(self) -> bool:
         if not self.authenticated():
@@ -488,16 +608,15 @@ class TowerHandler(http.server.BaseHTTPRequestHandler):
         return True
 
     def do_GET(self) -> None:
-        self.tower.maybe_backup()
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
-            self.send_json({"status": "ok", "time": self.tower.local_now().isoformat()})
+            self.send_json({"status": "ok", "time": self.tower.utc_now().isoformat()})
             return
         if parsed.path == "/api/config":
             self.send_json(self.tower.public_config())
             return
         if parsed.path == "/api/blocks":
-            date_value = parse_qs(parsed.query).get("date", [self.tower.local_now().date().isoformat()])[0]
+            date_value = parse_qs(parsed.query).get("date", [self.tower.utc_now().date().isoformat()])[0]
             try:
                 self.send_json({"blocks": self.tower.list_blocks(date_value)})
             except ValidationError as exc:
@@ -523,15 +642,15 @@ class TowerHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self) -> None:
-        self.tower.maybe_backup()
         parsed = urlparse(self.path)
         try:
             payload = self.read_json()
             if parsed.path == "/api/session":
-                if secrets.compare_digest(str(payload.get("pin", "")), str(self.tower.config.get("edit_pin", ""))):
-                    self.send_json({"ok": True}, headers={"Set-Cookie": f"tower_session={self.tower.session_token}; HttpOnly; SameSite=Strict; Max-Age=28800"})
-                else:
-                    self.send_error_json(401, "Nieprawidłowy PIN")
+                token = self.login(payload.get("pin"))
+                if token:
+                    self.send_json({"ok": True}, headers={
+                        "Set-Cookie": f"tower_session={token}; HttpOnly; SameSite=Strict; Max-Age=28800"
+                    })
                 return
             if parsed.path == "/api/blocks":
                 if not self.require_auth():
@@ -546,7 +665,6 @@ class TowerHandler(http.server.BaseHTTPRequestHandler):
             self.send_error_json(500, "Wewnętrzny błąd serwera")
 
     def do_PUT(self) -> None:
-        self.tower.maybe_backup()
         parsed = urlparse(self.path)
         try:
             if not self.require_auth():
@@ -569,19 +687,22 @@ class TowerHandler(http.server.BaseHTTPRequestHandler):
             self.send_error_json(500, "Wewnętrzny błąd serwera")
 
     def do_DELETE(self) -> None:
-        self.tower.maybe_backup()
         parsed = urlparse(self.path)
         if parsed.path == "/api/session":
+            with self.tower.session_lock:
+                self.tower.sessions.pop(self.session_cookie(), None)
             self.send_json({"ok": True}, headers={"Set-Cookie": "tower_session=; Max-Age=0; HttpOnly; SameSite=Strict"})
             return
         if not self.require_auth():
             return
         try:
             if parsed.path.startswith("/api/blocks/"):
-                self.tower.delete_block(int(parsed.path.rsplit("/", 1)[1]))
+                self.tower.delete_block(int(parsed.path.rsplit("/", 1)[1]), self.headers.get("If-Match"))
                 self.send_json({"ok": True})
                 return
             self.send_error_json(404, "Nie znaleziono zasobu")
+        except ValidationError as exc:
+            self.send_error_json(400, str(exc))
         except (KeyError, ValueError):
             self.send_error_json(404, "Nie znaleziono bloku")
         except Exception:
@@ -609,13 +730,18 @@ def main() -> None:
     host = args.host or app.config["server"]["host"]
     port = args.port or int(app.config["server"]["port"])
     server = ThreadingTowerServer((host, port), app)
+    stop = threading.Event()
+    backups = threading.Thread(target=app.backup_loop, args=(stop,), daemon=True)
+    backups.start()
     app.logger.info("Serwer uruchomiony na http://%s:%s", host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         server.server_close()
+        backups.join(timeout=5)
 
 
 if __name__ == "__main__":

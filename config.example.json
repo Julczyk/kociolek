@@ -3,7 +3,7 @@
     "host": "0.0.0.0",
     "port": 8080
   },
-  "timezone": "Europe/Warsaw",
+  "timezone": "UTC",
   "opening_hours": {
     "start": "06:00",
     "end": "22:00"
