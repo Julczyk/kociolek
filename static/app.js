@@ -135,8 +135,8 @@
   function trackMarkup(track, openingStart, openingEnd) {
     const blocks = state.blocks.filter((block) => block.track === track || block.track === "global");
     const capacity = Math.max(state.config.capacity[track], ...blocks.map(block => (block.lanes?.at(-1) ?? 0) + 1));
-    const laneHeight = 88.5 * 1.5;
-    const eventInset = 6 * 1.5;
+    const laneHeight = 132.75 * 0.85;
+    const eventInset = 9 * 0.85;
     const globalLocks = blocks.filter((block) => block.track === "global");
     const lockRanges = globalLocks.map((block) => {
       const left = (minutes(block.start) / 1440) * 100, width = ((minutes(block.end) - minutes(block.start)) / 1440) * 100;
