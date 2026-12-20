@@ -8,3 +8,4 @@ data/*.db-*
 demo-data/
 backups/*.db
 logs/*.log
+/opis_i_prpt/
