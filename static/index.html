@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f172a">
   <title>Kociołek — oś czasu operacji</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">✦</span>
-      <div><strong>Kociołek</strong><span class="brand-subtitle">plan operacji lotniczych</span></div>
+      <img class="brand-mark" src="/kociolek.svg" alt="" width="32" height="32">
+      <strong>Kociołek</strong>
+      <img class="tower-mark" src="/logo-wiezy.png" alt="EPLB Tower" width="36" height="36">
     </div>
     <div class="date-controls" aria-label="Nawigacja po dniach">
       <button class="button button-light" id="today-button">Dziś</button>
@@ -32,7 +34,6 @@
   <main class="page" id="calendar">
     <section class="intro-row">
       <div>
-        <p class="eyebrow">Harmonogram dnia</p>
         <h1 id="page-title">Oś czasu</h1>
       </div>
       <p class="hint" hidden>Kliknij wolne miejsce na osi, aby dodać blok.</p>

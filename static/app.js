@@ -130,6 +130,8 @@
   function trackMarkup(track, label, openingStart, openingEnd) {
     const blocks = state.blocks.filter((block) => block.track === track || block.track === "global");
     const capacity = Math.max(state.config.capacity[track], ...blocks.map(block => (block.lanes?.at(-1) ?? 0) + 1));
+    const laneHeight = 59 * 1.5;
+    const eventInset = 4 * 1.5;
     const globalLocks = blocks.filter((block) => block.track === "global");
     const lockRanges = globalLocks.map((block) => {
       const left = (minutes(block.start) / 1440) * 100, width = ((minutes(block.end) - minutes(block.start)) / 1440) * 100;
@@ -146,13 +148,13 @@
       const description = escapeHtml(`${block.title} · ${block.start}Z–${block.end}Z`);
       return groups.map(({lane, size}) => `<button class="event ${block.locked ? "event-lock" : ""}"
         data-block-id="${block.id}" title="${description}" aria-label="${description}"
-        style="left:${left}%;width:${width}%;top:${4 + lane * 59}px;height:${size * 59 - 8}px;background:${escapeHtml(block.color)}">
+        style="left:${left}%;width:${width}%;top:${eventInset + lane * laneHeight}px;height:${size * laneHeight - 2 * eventInset}px;background:${escapeHtml(block.color)}">
         <span class="event-title">${escapeHtml(block.title)}</span></button>`).join("");
     }).join("");
     const watermark = track === "ifr"
       ? `<svg class="track-watermark" viewBox="0 0 160 160" aria-hidden="true"><rect x="22" y="22" width="116" height="116" rx="10"></rect><circle cx="80" cy="80" r="36"></circle><path d="M80 44v72M44 80h72M54.5 54.5l51 51M105.5 54.5l-51 51"></path><circle class="watermark-fill" cx="80" cy="80" r="5"></circle></svg>`
       : `<svg class="track-watermark" viewBox="0 0 160 160" aria-hidden="true"><path d="M38 45 57 40c8-2 16 3 18 11l11 48c2 9-4 18-13 20l-8 2c-9 2-17-4-19-13L35 63c-2-8 1-16 3-18ZM122 45 103 40c-8-2-16 3-18 11l-11 48c-2 9 4 18 13 20l8 2c9 2 17-4 19-13l11-45c2-8-1-16-3-18Z"></path><path d="M69 54c7-5 15-5 22 0M65 78h30"></path><circle cx="53" cy="65" r="9"></circle><circle cx="107" cy="65" r="9"></circle></svg>`;
-    return `<div class="track track-${track}" style="--track-height:${capacity * 59}px"><div class="track-label">${label}</div><div class="track-area" style="--opening-start:${(openingStart / 1440) * 100}%;--opening-end:${(openingEnd / 1440) * 100}%">${watermark}${lockRanges}<div class="slot-hit" data-track="${track}"></div>${events}</div></div>`;
+    return `<div class="track track-${track}" style="--lane-height:${laneHeight}px;--track-height:${capacity * laneHeight}px"><div class="track-label">${label}</div><div class="track-area" style="--opening-start:${(openingStart / 1440) * 100}%;--opening-end:${(openingEnd / 1440) * 100}%">${watermark}${lockRanges}<div class="slot-hit" data-track="${track}"></div>${events}</div></div>`;
   }
   function openBlockForm(block = null, track = "ifr", start = "06:00") {
     if (!state.config || (!state.editing && !block)) return;
