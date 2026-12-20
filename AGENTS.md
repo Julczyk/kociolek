@@ -21,6 +21,10 @@ To lokalna aplikacja do planowania bloków lotu na dwóch niezależnych osiach: 
 - Zmiany modelu danych muszą mieć migrację kompatybilną ze starszą bazą albo jasną instrukcję aktualizacji.
 - Nie wpisuj przykładowego tekstu blokady jako domyślnej wartości formularza.
 
+## Commity i publikacja
+
+- Często zapisuj spójne etapy pracy w małych commitach. Po weryfikacji regularnie wypychaj je do repozytorium zdalnego.
+
 ## Komendy kontrolne
 
 ```bash
