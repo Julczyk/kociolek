@@ -162,6 +162,78 @@
   function defaultBlockEnd(start) {
     return clock(Math.min(minutes(start) + 60, minutes(state.config.opening_hours.end)));
   }
+  function timeWheel(selector, steps, label, onChange = () => {}) {
+    const element = $(selector);
+    let values = [];
+    let options = [];
+    let index = 0;
+    function renderOptions(current) {
+      // Older migrated blocks may contain a time outside the quarter-hour grid.
+      values = steps.includes(current) ? steps : [...steps, current].sort((a, b) => a - b);
+      options = values.map(value => {
+        const option = document.createElement("span");
+        option.className = "time-wheel-option";
+        option.setAttribute("aria-hidden", "true");
+        option.textContent = label(value);
+        return option;
+      });
+      index = 0;
+      element.replaceChildren(...options);
+      element.setAttribute("aria-valuemin", values[0]);
+      element.setAttribute("aria-valuemax", values.at(-1));
+    }
+    renderOptions(steps[0]);
+    const rowHeight = () => options[0].offsetHeight;
+    const canChange = () => element.getAttribute("aria-disabled") !== "true";
+    function select(next, notify) {
+      const changed = index !== next;
+      options[index].classList.remove("selected");
+      index = next;
+      options[index].classList.add("selected");
+      element.setAttribute("aria-valuenow", values[index]);
+      element.setAttribute("aria-valuetext", label(values[index]));
+      if (notify && changed) onChange();
+    }
+    function move(next, notify) {
+      const target = Math.min(values.length - 1, Math.max(0, next));
+      element.scrollTop = target * rowHeight();
+      select(target, notify);
+    }
+    element.addEventListener("scroll", () => {
+      if (!canChange() || !rowHeight()) return;
+      const next = Math.min(values.length - 1, Math.max(0, Math.round(element.scrollTop / rowHeight())));
+      if (next !== index) select(next, true);
+    });
+    element.addEventListener("click", event => {
+      const next = options.indexOf(event.target);
+      if (canChange() && next !== -1) move(next, true);
+    });
+    element.addEventListener("keydown", event => {
+      if (!canChange()) return;
+      const targets = {ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: values.length - 1};
+      if (!Object.hasOwn(targets, event.key)) return;
+      event.preventDefault();
+      move(targets[event.key], true);
+    });
+    return {
+      get value() { return values[index]; },
+      set(value, readonly) {
+        if (readonly !== undefined) {
+          if (values !== steps || !steps.includes(value)) renderOptions(value);
+          element.setAttribute("aria-disabled", String(readonly));
+          element.tabIndex = readonly ? -1 : 0;
+        }
+        if (!values.includes(value)) renderOptions(value);
+        move(values.indexOf(value), false);
+      }
+    };
+  }
+  function blockStart() {
+    return clock(startHour.value * 60 + startMinute.value);
+  }
+  function updateBlockEnd() {
+    endTime.set(minutes(defaultBlockEnd(blockStart())));
+  }
   function openBlockForm(block = null, track = "ifr", start = "06:00") {
     if (!state.config || (!state.editing && !block)) return;
     if (state.pendingDate && state.pendingDate !== state.date) return;
@@ -182,9 +254,6 @@
     $("#block-title").value = block?.title || "";
     $("#block-track").value = block?.track || track;
     $("#block-color").value = block?.color || defaultColorForTrack(track);
-    $("#block-start").value = block?.start || start;
-    $("#block-end").value = block?.end || defaultBlockEnd(start);
-
     $("#block-notes").value = block?.notes || "";
     $("#block-form .form-grid").querySelectorAll("input, select, textarea, button").forEach(field => {
       field.disabled = readonly;
@@ -193,6 +262,10 @@
     $("#delete-block").style.visibility = block && !readonly ? "visible" : "hidden";
     $("#block-form-error").textContent = "";
     $("#block-dialog").showModal();
+    const startTotal = minutes(block?.start || start);
+    startHour.set(Math.floor(startTotal / 60), readonly);
+    startMinute.set(startTotal % 60, readonly);
+    endTime.set(minutes(block?.end || defaultBlockEnd(start)), readonly);
   }
   async function saveBlock(event) {
     event.preventDefault();
@@ -204,7 +277,7 @@
       track: locked ? $("#block-track").value : category, locked,
       width: $("#width").disabled ? 1 : Number($("#width").value),
       aircraft_type: $("#aircraft").value, color: $("#block-color").value,
-      start: $("#block-start").value, end: $("#block-end").value, notes: $("#block-notes").value
+      start: blockStart(), end: clock(endTime.value), notes: $("#block-notes").value
     };
     const error = $("#block-form-error"); error.textContent = "";
     state.saving = true;
@@ -366,11 +439,6 @@
     $("#login-form").addEventListener("submit", login);
     $("#back").addEventListener("click", () => showSettings(false));
     $("#settings-form").addEventListener("submit", saveSettings);
-    $("#block-start").addEventListener("input", (event) => {
-      if (event.target.validity.valid) {
-        $("#block-end").value = defaultBlockEnd(event.target.value);
-      }
-    });
     $("#category").onchange = () => updateFields(true);
     $("#block-track").onchange = () => { $("#width").value = 1; updateFields(); };
     $("#block-color-picker").onclick = event => {
@@ -380,8 +448,6 @@
     for (let i = 0; i < 96; i++) {
       const start = i * 15;
       const end = start + 15;
-      $("#block-start-times").append(new Option(clock(start)));
-      $("#block-end-times").append(new Option(clock(end)));
       $("#opening-start").add(new Option(zulu(start), clock(start)));
       $("#opening-end").add(new Option(zulu(end), clock(end)));
     }
@@ -420,5 +486,10 @@
     window.setInterval(refresh, 30000);
     document.addEventListener("visibilitychange", refresh);
   }
+  const twoDigits = value => String(value).padStart(2, "0");
+  const startHour = timeWheel("#block-start-hour", Array.from({length: 24}, (_, hour) => hour), twoDigits, updateBlockEnd);
+  const startMinute = timeWheel("#block-start-minute", [0, 15, 30, 45], twoDigits, updateBlockEnd);
+  const endTime = timeWheel("#block-end", Array.from({length: 96}, (_, index) => (index + 1) * 15),
+    value => clock(value).replace(":", ""));
   start();
 })();
