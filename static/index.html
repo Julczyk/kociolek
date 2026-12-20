@@ -11,9 +11,9 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <img class="brand-mark" src="/kociolek.svg" alt="" width="58" height="58">
+      <img class="brand-mark" src="/kociolek.svg" alt="" width="72" height="72">
       <strong>Kociołek</strong>
-      <img class="tower-mark" src="/logo-wiezy.png" alt="EPLB Tower" width="58" height="58">
+      <img class="tower-mark" src="/logo-wiezy.png" alt="EPLB Tower" width="72" height="72">
     </div>
     <div class="date-controls">
       <div class="date-navigation" role="group" aria-label="Nawigacja po dniach">
@@ -52,8 +52,6 @@
     </section>
     <button id="add-block" class="button button-primary" hidden>＋ Dodaj blok</button>
     <section class="legend-card">
-      <span><i class="legend-swatch legend-ifr"></i> IFR</span>
-      <span><i class="legend-swatch legend-vfr"></i> VFR</span>
       <span><i class="legend-swatch legend-lock">▣</i> blokada</span>
       <span class="legend-note">Czerwona linia oznacza bieżący czas</span>
     </section>
@@ -82,12 +80,9 @@
           <input id="block-color" type="hidden">
           <div id="block-color-picker" class="color-picker" role="radiogroup" aria-label="Wybierz kolor bloku"></div>
         </div>
-        <div class="field" role="group" aria-labelledby="block-start-label">
+        <div class="field">
           <span id="block-start-label">Początek</span>
-          <div class="time-wheels">
-            <div class="time-wheel" id="block-start-hour" role="spinbutton" aria-label="Godzina początku" tabindex="0"></div>
-            <div class="time-wheel" id="block-start-minute" role="spinbutton" aria-label="Minuty początku" tabindex="0"></div>
-          </div>
+          <div class="time-wheel" id="block-start" role="spinbutton" aria-labelledby="block-start-label" tabindex="0"></div>
         </div>
         <div class="field">
           <span id="block-end-label">Koniec</span>

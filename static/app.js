@@ -228,11 +228,8 @@
       }
     };
   }
-  function blockStart() {
-    return clock(startHour.value * 60 + startMinute.value);
-  }
   function updateBlockEnd() {
-    endTime.set(minutes(defaultBlockEnd(blockStart())));
+    endTime.set(minutes(defaultBlockEnd(clock(startTime.value))));
   }
   function openBlockForm(block = null, track = "ifr", start = "06:00") {
     if (!state.config || (!state.editing && !block)) return;
@@ -262,9 +259,7 @@
     $("#delete-block").style.visibility = block && !readonly ? "visible" : "hidden";
     $("#block-form-error").textContent = "";
     $("#block-dialog").showModal();
-    const startTotal = minutes(block?.start || start);
-    startHour.set(Math.floor(startTotal / 60), readonly);
-    startMinute.set(startTotal % 60, readonly);
+    startTime.set(minutes(block?.start || start), readonly);
     endTime.set(minutes(block?.end || defaultBlockEnd(start)), readonly);
   }
   async function saveBlock(event) {
@@ -277,7 +272,7 @@
       track: locked ? $("#block-track").value : category, locked,
       width: $("#width").disabled ? 1 : Number($("#width").value),
       aircraft_type: $("#aircraft").value, color: $("#block-color").value,
-      start: blockStart(), end: clock(endTime.value), notes: $("#block-notes").value
+      start: clock(startTime.value), end: clock(endTime.value), notes: $("#block-notes").value
     };
     const error = $("#block-form-error"); error.textContent = "";
     state.saving = true;
@@ -369,7 +364,8 @@
     const ruler = $(".time-ruler");
     if (!ruler || !ruler.clientWidth) return;
     const pxHour = ruler.clientWidth / 24;
-    const step = pxHour >= 180 ? 15 : pxHour >= 90 ? 30 : 60;
+    const minLabelSpacing = 45;
+    const step = [15, 30, 60, 120].find(minutes => pxHour * minutes / 60 >= minLabelSpacing) ?? 120;
     const grid = pxHour >= 480 ? 1 : pxHour >= 120 ? 5 : 15;
     $(".timeline-inner").style.setProperty("--division", grid / 1440 * 100 + "%");
     if (ruler.dataset.step !== String(step)) {
@@ -486,10 +482,9 @@
     window.setInterval(refresh, 30000);
     document.addEventListener("visibilitychange", refresh);
   }
-  const twoDigits = value => String(value).padStart(2, "0");
-  const startHour = timeWheel("#block-start-hour", Array.from({length: 24}, (_, hour) => hour), twoDigits, updateBlockEnd);
-  const startMinute = timeWheel("#block-start-minute", [0, 15, 30, 45], twoDigits, updateBlockEnd);
-  const endTime = timeWheel("#block-end", Array.from({length: 96}, (_, index) => (index + 1) * 15),
-    value => clock(value).replace(":", ""));
+  const startSteps = Array.from({length: 96}, (_, index) => index * 15);
+  const wheelTime = value => clock(value).replace(":", "");
+  const startTime = timeWheel("#block-start", startSteps, wheelTime, updateBlockEnd);
+  const endTime = timeWheel("#block-end", startSteps.map(value => value + 15), wheelTime);
   start();
 })();
