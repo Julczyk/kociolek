@@ -15,9 +15,11 @@ Aplikacja nie wymaga Node.js, npm, Flask ani innych paczek zewnętrznych.
 ```bash
 git clone <adres-repozytorium> wieza
 cd wieza
-chmod +x start.sh demo.sh
-cp config.example.json config.json
+./setup-pi.sh
+test -f config.json || cp config.example.json config.json
 ```
+
+Na Raspberry Pi OS skrypt `setup-pi.sh` sprawdza wersję Pythona, działanie SQLite i dostępność danych stref czasowych. Jeśli czegoś brakuje, instaluje systemowe pakiety `python3` i `tzdata` przez APT, a następnie ponawia sprawdzenie. Do instalacji pakietów potrzebne jest połączenie z Internetem oraz dostęp do `sudo` lub konto administratora.
 
 Przed pierwszym uruchomieniem zmień `edit_pin` w `config.json`.
 
@@ -42,6 +44,17 @@ Domyślnie serwer nasłuchuje na `0.0.0.0:8080`, więc aplikacja jest dostępna 
 ```
 
 Pierwsze uruchomienie utworzy `config.json`, katalog bazy, logów i kopii zapasowych.
+
+### Uruchomienie w lokalnej sieci Wi-Fi
+
+Połącz Raspberry Pi i urządzenia klienckie z tą samą zaufaną siecią Wi-Fi. Na Raspberry Pi uruchom:
+
+```bash
+ip -4 -brief address
+./start.sh --host 0.0.0.0 --port 8080
+```
+
+W przeglądarce na drugim urządzeniu otwórz `http://ADRES_PI:8080`. Zastąp `ADRES_PI` adresem IPv4 interfejsu Wi-Fi z wyniku pierwszego polecenia, bez końcówki w rodzaju `/24`. Aby udostępnić aplikację tylko pod tym adresem, podaj go w `--host`. Serwer działa do naciśnięcia `Ctrl+C`.
 
 ## Tryb demo
 
