@@ -101,12 +101,13 @@
   }
   function setMode(editing) {
     state.editing = editing;
-    $("#add-block").hidden = !editing || !$("#settings").hidden;
-    if (!$("#settings").hidden) openSettings();
+    if (!$("#settings").hidden) fillSettings();
     const badge = $("#mode-badge"); badge.textContent = editing ? "EDYCJA" : "WYŚWIETLANIE"; badge.className = `mode-badge ${editing ? "mode-edit" : "mode-display"}`;
     $("#mode-button").textContent = editing ? "Wyłącz edycję" : "Włącz edycję";
-    $(".hint").textContent = editing ? "Kliknij wolne miejsce, aby dodać blok. Kliknij blok, aby go zmienić." : "Tryb wyświetlania — nawigacja po dniach jest dostępna, edycja jest zablokowana.";
     render();
+  }
+  function canAddOnTimeline() {
+    return state.editing && state.config?.add_on_timeline_click === true;
   }
   function render() {
     updateDateControls();
@@ -115,6 +116,10 @@
     $("#opening-label").textContent = `Otwarte ${state.config.opening_hours.start}Z–${state.config.opening_hours.end}Z`;
     $("#capacity-label").textContent = `IFR ${state.config.capacity.ifr} miejsca · VFR ${state.config.capacity.vfr} miejsca`;
     const timeline = $("#timeline");
+    const clickable = canAddOnTimeline();
+    $("#add-block").hidden = !state.editing;
+    $(".hint").hidden = !clickable;
+    timeline.classList.toggle("can-add-blocks", clickable);
     const offset = timeline.scrollLeft;
     const now = new Date(); const today = utcDate();
     const nowLine = state.date === today ? `<div class="now-line" style="left:${((now.getUTCHours() * 60 + now.getUTCMinutes()) / 1440) * 100}%"></div>` : "";
@@ -224,27 +229,60 @@
     } catch (error) { $("#login-error").textContent = error.message; }
     finally { $("#pin").value = ""; }
   }
-  function switchTab(settings) {
-    $("#calendar").hidden = settings;
-    $("#settings").hidden = !settings;
-    $(".date-controls").hidden = settings;
-    $("#add-block").hidden = settings || !state.editing;
-    $("#calendar-button").setAttribute("aria-pressed", String(!settings));
-    $("#settings-button").setAttribute("aria-pressed", String(settings));
-    if (!settings) render();
-  }
-  function openSettings() {
-    if (!state.config) return;
-    switchTab(true);
+  function fillSettings() {
     $("#settings-form").querySelectorAll("select, input").forEach(el => el.disabled = !state.editing);
     $("#settings-form button[type=submit]").hidden = !state.editing;
     $("#opening-start").value = state.config.opening_hours.start; $("#opening-end").value = state.config.opening_hours.end;
-    $("#capacity-ifr").value = state.config.capacity.ifr; $("#capacity-vfr").value = state.config.capacity.vfr; $("#settings-form-error").textContent = "";
+    $("#capacity-ifr").value = state.config.capacity.ifr; $("#capacity-vfr").value = state.config.capacity.vfr;
+    $("#add-on-timeline-click").checked = state.config.add_on_timeline_click === true;
+    state.initialSettings = readSettings();
+    $("#settings-form-error").textContent = "";
+  }
+  function showSettings(visible) {
+    if (!state.config) return;
+    $("#calendar").hidden = visible;
+    $("#settings").hidden = !visible;
+    $(".date-controls").hidden = visible;
+    $("#settings-button").setAttribute("aria-expanded", String(visible));
+    if (visible) {
+      fillSettings();
+      $("#settings-title").focus();
+    } else {
+      render();
+      $("#settings-button").focus();
+    }
+  }
+  function readSettings() {
+    return {
+      opening_hours: { start: $("#opening-start").value, end: $("#opening-end").value },
+      capacity: { ifr: Number($("#capacity-ifr").value), vfr: Number($("#capacity-vfr").value) },
+      add_on_timeline_click: $("#add-on-timeline-click").checked
+    };
   }
   async function saveSettings(event) {
     event.preventDefault();
-    try { state.config = await api("/api/config", { method: "PUT", body: JSON.stringify({ opening_hours: { start: $("#opening-start").value, end: $("#opening-end").value }, capacity: { ifr: Number($("#capacity-ifr").value), vfr: Number($("#capacity-vfr").value) } }) }); switchTab(false); showMessage("Opcje zapisane."); await loadBlocks(); }
-    catch (exception) { $("#settings-form-error").textContent = exception.message; }
+    const submit = $("#settings-form button[type=submit]");
+    if (!state.editing || submit.disabled) return;
+    // Preserve changes made on another workstation to untouched settings.
+    const payload = readSettings();
+    for (const key of Object.keys(payload)) {
+      if (JSON.stringify(payload[key]) === JSON.stringify(state.initialSettings[key])) delete payload[key];
+    }
+    if (!Object.keys(payload).length) {
+      showSettings(false);
+      return;
+    }
+    submit.disabled = true;
+    try {
+      state.config = await api("/api/config", { method: "PUT", body: JSON.stringify(payload) });
+      showSettings(false);
+      showMessage("Ustawienia zapisane.");
+      await loadBlocks();
+    } catch (exception) {
+      $("#settings-form-error").textContent = exception.message;
+    } finally {
+      submit.disabled = false;
+    }
   }
   function updateScale() {
     const ruler = $(".time-ruler");
@@ -310,14 +348,15 @@
     $("#previous-day").addEventListener("click", () => { const date = new Date(`${state.pendingDate || state.date}T12:00:00Z`); date.setUTCDate(date.getUTCDate() - 1); loadBlocks(date.toISOString().slice(0, 10)); });
     $("#next-day").addEventListener("click", () => { const date = new Date(`${state.pendingDate || state.date}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 1); loadBlocks(date.toISOString().slice(0, 10)); });
     $("#date-picker").addEventListener("change", (event) => { loadBlocks(event.target.value || state.date); });
-    $("#mode-button").addEventListener("click", toggleMode); $("#settings-button").addEventListener("click", openSettings);
+    $("#mode-button").addEventListener("click", toggleMode);
+    $("#settings-button").addEventListener("click", () => showSettings($("#settings").hidden));
     $("#block-form").addEventListener("submit", saveBlock); $("#delete-block").addEventListener("click", () => {
       $("#confirm-delete").returnValue = "no";
       $("#confirm-delete").showModal();
     });
     $("#confirm-delete").addEventListener("close", deleteBlock);
     $("#login-form").addEventListener("submit", login);
-    $("#calendar-button").onclick = $("#back").onclick = () => switchTab(false);
+    $("#back").addEventListener("click", () => showSettings(false));
     $("#settings-form").addEventListener("submit", saveSettings);
     $("#category").onchange = () => updateFields(true);
     $("#block-track").onchange = () => { $("#width").value = 1; updateFields(); };
@@ -333,7 +372,24 @@
       }
     }
     wireZoom();
-    document.addEventListener("click", (event) => { const close = event.target.closest("[data-close]"); if (close) $(`#${close.dataset.close}`).close(); const block = event.target.closest(".event"); if (block) openBlockForm(state.blocks.find((item) => item.id === Number(block.dataset.blockId))); const slot = event.target.closest(".slot-hit"); if (slot) { const rect = slot.parentElement.getBoundingClientRect(); const minute = Math.max(0, Math.min(1425, Math.floor(((event.clientX - rect.left) / rect.width * 1440) / 15) * 15)); openBlockForm(null, slot.dataset.track, clock(minute)); } });
+    document.addEventListener("click", (event) => {
+      const close = event.target.closest("[data-close]");
+      if (close) $(`#${close.dataset.close}`).close();
+    });
+    $("#timeline").addEventListener("click", (event) => {
+      const block = event.target.closest(".event");
+      if (block) {
+        const selected = state.blocks.find(item => item.id === Number(block.dataset.blockId));
+        if (selected) openBlockForm(selected);
+        return;
+      }
+      const slot = event.target.closest(".slot-hit");
+      if (!slot || !canAddOnTimeline()) return;
+      const rect = slot.getBoundingClientRect();
+      const quarter = Math.floor((event.clientX - rect.left) / rect.width * 96);
+      const minute = Math.max(0, Math.min(95, quarter)) * 15;
+      openBlockForm(null, slot.dataset.track, clock(minute));
+    });
   }
   async function start() {
     setMode(false);

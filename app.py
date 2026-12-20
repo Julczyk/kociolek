@@ -33,6 +33,7 @@ DEFAULT_CONFIG = {
     "timezone": "UTC",
     "opening_hours": {"start": "06:00", "end": "22:00"},
     "capacity": {"ifr": 2, "vfr": 3},
+    "add_on_timeline_click": False,
     "edit_pin": "1234",
     "data_dir": "data",
     "backup_dir": "backups",
@@ -498,6 +499,7 @@ class TowerApp:
             "timezone": self.config["timezone"],
             "opening_hours": self.config["opening_hours"],
             "capacity": self.config["capacity"],
+            "add_on_timeline_click": self.config["add_on_timeline_click"],
             "colors": self.normal_colors(),
             "lock_color": LOCK_COLOR,
             "default_colors": DEFAULT_TRACK_COLORS,
@@ -509,7 +511,8 @@ class TowerApp:
         with self.transaction(write=True) as connection:
             opening = payload.get("opening_hours", self.config["opening_hours"])
             capacity = payload.get("capacity", self.config["capacity"])
-            if not isinstance(opening, dict) or not isinstance(capacity, dict):
+            add_on_timeline_click = payload.get("add_on_timeline_click", self.config["add_on_timeline_click"])
+            if not isinstance(opening, dict) or not isinstance(capacity, dict) or type(add_on_timeline_click) is not bool:
                 raise ValidationError("Nieprawidłowy format ustawień")
             start = parse_clock(str(opening.get("start")))
             end = parse_clock(str(opening.get("end")), end=True)
@@ -520,11 +523,15 @@ class TowerApp:
                     raise ValueError
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValidationError("Pojemność musi być liczbą od 1 do 10") from exc
-            updated = dict(self.config, opening_hours={"start": clock(start), "end": clock(end)},
-                           capacity={"ifr": int(capacity["ifr"]), "vfr": int(capacity["vfr"])})
+            settings = {
+                "opening_hours": {"start": clock(start), "end": clock(end)},
+                "capacity": {"ifr": capacity["ifr"], "vfr": capacity["vfr"]},
+                "add_on_timeline_click": add_on_timeline_click,
+            }
+            updated = dict(self.config, **settings)
             atomic_json_write(self.config_path, updated)
             self.config = updated
-            self.log_action(connection, "config", details=json.dumps({"opening_hours": self.config["opening_hours"], "capacity": self.config["capacity"]}))
+            self.log_action(connection, "config", details=json.dumps(settings))
         return self.public_config()
 
 

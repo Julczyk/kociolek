@@ -197,6 +197,48 @@ class TowerAppTests(unittest.TestCase):
         self.app.maybe_backup(force=True)
         self.assertTrue(list((Path(self.temp.name) / "backups").glob("tower-*.db")))
 
+    def test_timeline_click_is_disabled_for_existing_config(self):
+        # setUp supplies an older config without the newly introduced option.
+        self.assertIs(self.app.public_config()["add_on_timeline_click"], False)
+
+    def test_timeline_click_setting_survives_reload_and_partial_update(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                result = self.app.update_config({"add_on_timeline_click": enabled})
+                self.assertIs(result["add_on_timeline_click"], enabled)
+                stored = json.loads(self.app.config_path.read_text(encoding="utf-8"))
+                self.assertIs(stored["add_on_timeline_click"], enabled)
+                restarted = TowerApp(self.app.config_path, self.app.db_path)
+                self.assertIs(restarted.public_config()["add_on_timeline_click"], enabled)
+                result = restarted.update_config({"capacity": {"ifr": 2, "vfr": 4}})
+                self.assertIs(result["add_on_timeline_click"], enabled)
+                self.app = restarted
+
+    def test_invalid_timeline_click_setting_does_not_change_config_or_audit(self):
+        self.app.update_config({"add_on_timeline_click": True})
+        before = self.app.config_path.read_bytes()
+        with self.app.transaction() as connection:
+            audit_count = connection.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+        for value in (None, 0, 1, "false", "true", [], {}):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                self.app.update_config({"add_on_timeline_click": value})
+            self.assertEqual(self.app.config_path.read_bytes(), before)
+            self.assertIs(self.app.public_config()["add_on_timeline_click"], True)
+        with self.app.transaction() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0], audit_count)
+
+    def test_timeline_click_setting_keeps_blocks_and_server_conflict_validation(self):
+        first = self.app.create_block(self.block(title="ONE"))
+        second = self.app.create_block(self.block(title="TWO"))
+        before = self.app.list_blocks(first["date"])
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                self.app.update_config({"add_on_timeline_click": enabled})
+                self.assertEqual(self.app.list_blocks(first["date"]), before)
+                with self.assertRaisesRegex(ValidationError, "Brak wolnego miejsca"):
+                    self.app.create_block(self.block(title="THREE"))
+        self.assertNotEqual(first["id"], second["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

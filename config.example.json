@@ -12,6 +12,7 @@
     "ifr": 2,
     "vfr": 3
   },
+  "add_on_timeline_click": false,
   "edit_pin": "1234",
   "data_dir": "data",
   "backup_dir": "backups",

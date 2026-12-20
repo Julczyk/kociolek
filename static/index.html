@@ -21,27 +21,21 @@
       <span id="date-caption" class="date-caption"></span>
     </div>
     <div class="top-actions">
-      <button id="add-block" class="button button-primary" hidden aria-label="Dodaj blok">⊕ Dodaj</button>
       <span id="mode-badge" class="mode-badge mode-display">WYŚWIETLANIE</span>
       <button class="button button-light" id="mode-button">Włącz edycję</button>
-
+      <button class="button button-light icon-button" id="settings-button" aria-label="Ustawienia" title="Ustawienia" aria-controls="settings" aria-expanded="false">⚙︎</button>
     </div>
   </header>
 
-  <nav class="tabs" aria-label="Widok">
-    <button id="calendar-button" aria-pressed="true">Kalendarz</button>
-    <button id="settings-button" aria-pressed="false">Ograniczenia</button>
-    <strong>UTC · Zulu</strong>
-  </nav>
-    <p id="sync-error" class="form-error" role="alert" hidden></p>
-    <div id="message" class="message" role="status" aria-live="polite"></div>
+  <p id="sync-error" class="form-error" role="alert" hidden></p>
+  <div id="message" class="message" role="status" aria-live="polite"></div>
   <main class="page" id="calendar">
     <section class="intro-row">
       <div>
         <p class="eyebrow">Harmonogram dnia</p>
         <h1 id="page-title">Oś czasu</h1>
       </div>
-      <p class="hint">Kliknij wolne miejsce, aby dodać blok. Kliknij istniejący blok, aby go zmienić.</p>
+      <p class="hint" hidden>Kliknij wolne miejsce na osi, aby dodać blok.</p>
     </section>
     <section class="timeline-card">
       <div class="timeline-meta">
@@ -58,11 +52,12 @@
         <output id="scale"></output>
       </div>
     </section>
+    <button id="add-block" class="button button-primary" hidden>＋ Dodaj blok</button>
     <section class="legend-card">
       <span><i class="legend-swatch legend-ifr"></i> IFR Approaches</span>
       <span><i class="legend-swatch legend-vfr"></i> VFR Traffic Patterns</span>
       <span><i class="legend-swatch legend-lock">▣</i> blokada</span>
-      <span class="legend-note">Czerwona linia = bieżący czas UTC</span>
+      <span class="legend-note">Czerwona linia oznacza bieżący czas</span>
     </section>
   </main>
 
@@ -89,8 +84,8 @@
           <input id="block-color" type="hidden">
           <div id="block-color-picker" class="color-picker" role="radiogroup" aria-label="Wybierz kolor bloku"></div>
         </div>
-        <label class="field">Początek UTC<select id="block-start" required></select></label>
-        <label class="field">Koniec UTC<select id="block-end" required></select></label>
+        <label class="field">Początek<select id="block-start" required></select></label>
+        <label class="field">Koniec<select id="block-end" required></select></label>
         <label class="field field-wide">Notatka (opcjonalnie)
           <textarea id="block-notes" maxlength="255" rows="3" placeholder="Dodatkowe informacje dla operatora"></textarea>
         </label>
@@ -115,18 +110,24 @@
       <button class="button button-primary">Włącz edycję</button>
     </form>
   </dialog>
-  <section id="settings" hidden>
+  <section id="settings" aria-labelledby="settings-title" hidden>
     <form id="settings-form">
-      <div class="dialog-header"><div><p class="eyebrow">Konfiguracja</p><h2>Godziny służby ATC</h2></div></div>
+      <div class="dialog-header"><h1 id="settings-title" tabindex="-1">Ustawienia</h1></div>
+      <h2 class="settings-section-title">Ograniczenia</h2>
       <div class="form-grid">
-        <label class="field">Początek UTC<select id="opening-start" required></select></label>
-        <label class="field">Koniec UTC<select id="opening-end" required></select></label>
+        <label class="field">Początek służby ATC<select id="opening-start" required></select></label>
+        <label class="field">Koniec służby ATC<select id="opening-end" required></select></label>
         <label class="field">Maks. IFR jednocześnie<input id="capacity-ifr" type="number" min="1" max="10" required></label>
         <label class="field">Maks. VFR jednocześnie<input id="capacity-vfr" type="number" min="1" max="10" required></label>
       </div>
-      <p class="settings-note">Zmiana konfiguracji dotyczy nowych i edytowanych bloków. Istniejące dane pozostają zachowane.</p>
+      <p class="settings-note">Godziny służby i limity obowiązują przy dodawaniu i edycji bloków.</p>
+      <h2 class="settings-section-title">Oś czasu</h2>
+      <label class="field checkbox-field">
+        <input type="checkbox" id="add-on-timeline-click">
+        Dodawaj blok po kliknięciu lub dotknięciu wolnego miejsca na osi
+      </label>
       <p id="settings-form-error" class="form-error"></p>
-      <div class="dialog-actions"><span></span><button type="button" class="button button-light" id="back">Kalendarz</button><button type="submit" class="button button-primary">Zapisz ograniczenia</button></div>
+      <div class="dialog-actions"><button type="button" class="button button-light" id="back">Wróć do kalendarza</button><button type="submit" class="button button-primary">Zapisz ustawienia</button></div>
     </form>
   </section>
   <script src="/app.js"></script>

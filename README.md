@@ -27,7 +27,7 @@ Zatrzymaj poprzedni serwer. Zachowaj jego `config.json` i kopię bazy. Przed pie
 
 Pierwszy start na niepustej starej bazie tworzy w katalogu kopii plik `before-utc-*.db`. Migracja przelicza daty i godziny z uwzględnieniem czasu letniego. Blok przechodzący przez północ UTC zostaje podzielony na dwa niezależne wpisy. Przy niejednoznacznej lub nieistniejącej godzinie zmiany czasu migracja wycofuje transakcję i wskazuje blok do weryfikacji. Istniejące nazwy i uwagi są zachowane. Dodanie kolumn `width` i `aircraft_type` kończy migrację. Kolejne uruchomienia nie przeliczają czasu ponownie.
 
-Godziny otwarcia zachowują wartości liczbowe i odtąd oznaczają UTC przez cały rok. Sprawdź je w zakładce Ograniczenia. Starsze bloki poza nowym zakresem pozostają widoczne. Po aktualizacji odśwież strony na wszystkich stanowiskach. Aby wrócić do starszej wersji, zatrzymaj serwer, zachowaj bieżącą bazę i przywróć razem starszy kod, konfigurację i kopię sprzed migracji.
+Godziny otwarcia zachowują wartości liczbowe i odtąd oznaczają UTC przez cały rok. Sprawdź je w sekcji Ograniczenia w ustawieniach. Starsze bloki poza nowym zakresem pozostają widoczne. Po aktualizacji odśwież strony na wszystkich stanowiskach. Aby wrócić do starszej wersji, zatrzymaj serwer, zachowaj bieżącą bazę i przywróć razem starszy kod, konfigurację i kopię sprzed migracji.
 
 ## Uruchomienie
 
@@ -53,10 +53,11 @@ Demo używa oddzielnych danych w `demo-data/`, PIN-u `1234` i tworzy powtarzalny
 
 ## Obsługa
 
-- Tryb wyświetlania jest aktywny po wejściu na stronę. Można zmieniać dzień, ale nie można zapisywać danych.
+- Po wejściu na stronę otwiera się kalendarz w trybie wyświetlania. W tym trybie można przeglądać dni i szczegóły bloków.
 - Przycisk `Włącz edycję` pyta o PIN z konfiguracji.
-- W edycji kliknięcie osi wybiera kwadrans zawierający wskazaną minutę. Przycisk „Dodaj” proponuje pierwszy kwadrans od otwarcia. Kliknięcie bloku pokazuje szczegóły, a po zalogowaniu umożliwia edycję.
-- Widoczna karta pobiera harmonogram i ustawienia co 30 sekund. Po błędzie pozostawia poprzedni widok z ostrzeżeniem. Sesja edycji wygasa po 8 godzinach.
+- W edycji przycisk „Dodaj blok” pod osią proponuje pierwszy kwadrans od otwarcia. Kliknięcie istniejącego bloku otwiera go do edycji.
+- Koło zębate po prawej stronie górnego paska otwiera ustawienia. W sekcji Oś czasu można włączyć dodawanie bloków kliknięciem lub dotknięciem osi, domyślnie wyłączone dla wszystkich stanowisk. W trybie edycji ta opcja wybiera kwadrans zawierający wskazaną minutę.
+- Otwarta strona pobiera harmonogram i konfigurację co 30 sekund, gdy jest widoczna. Po błędzie pozostawia poprzedni widok z ostrzeżeniem. Sesja edycji wygasa po 8 godzinach.
 - Daty, godziny służby, linia TERAZ i wybór Dziś korzystają z UTC. Dzień obejmuje 0000Z–2400Z. Koniec bloku może przypadać na początek kolejnego.
 - Lot IFR lub VFR zajmuje jedno miejsce. Callsign ma do 10 znaków (litery A–Z, cyfry i myślnik). Opcjonalny A/C Type ma do 6 liter lub cyfr. Uwagi mają do 255 znaków.
 - W kategorii Blokada podaj nazwę do 10 znaków, wybierz IFR lub VFR i liczbę zajętych miejsc. Opcja Globalna zamyka obie osie. Czerwony kolor jest zarezerwowany dla blokad.
@@ -73,16 +74,15 @@ Najważniejsze pola `config.json`:
 | `timezone` | strefa źródłowa wyłącznie przy migracji | `UTC` |
 | `opening_hours.start/end` | godziny dostępności osi w UTC | `06:00–22:00` |
 | `capacity.ifr/vfr` | maksymalna liczba równoległych bloków | `2 / 3` |
+| `add_on_timeline_click` | dodawanie bloków kliknięciem lub dotknięciem osi w trybie edycji | `false` |
 | `edit_pin` | PIN trybu edycji | `1234` w przykładzie |
 | `backup_retention_days` | retencja kopii SQLite | `30` |
 
-Paletę kolorów ustawia się w pliku konfiguracji. Godziny i pojemności można zmienić w zakładce `Ograniczenia` po wejściu w tryb edycji. Zmiana godzin dotyczy walidacji nowych i edytowanych bloków.
+Paletę kolorów ustawia się w pliku konfiguracji. Godziny i pojemności można zmienić w sekcji Ograniczenia w ustawieniach po wejściu w tryb edycji. Zmiana godzin dotyczy walidacji nowych i edytowanych bloków.
 
 ## Dane, kopie i logi
 
-SQLite jest użyte jako główny magazyn, ponieważ zapewnia transakcje, indeksowanie, prostą kopię pojedynczego pliku i nie wymaga osobnego serwera. JSON byłby prostszy do ręcznej edycji, ale gorzej radziłby sobie z równoczesnymi zmianami, zapytaniami i integralnością danych; dlatego JSON służy tu tylko do konfiguracji.
-
-Kopia `backups/tower-RRRR-MM-DD.db` jest tworzona w tle przy pierwszym uruchomieniu danego dnia oraz po północy UTC. Parametr `backup_interval_hours` (domyślnie 24) pozwala częściej odświeżać plik dzienny. Kopie sprzed migracji nie podlegają automatycznej retencji. Kopie starsze niż skonfigurowana retencja są usuwane. Operacje CRUD i zmiany konfiguracji są zapisywane w tabeli `audit_log`, a błędy i zdarzenia serwera w `logs/app.log` z rotacją do czterech archiwów.
+Rezerwacje i audyt operacji są przechowywane w SQLite, ustawienia w `config.json`, a zdarzenia serwera w `logs/app.log`. [Logi, baza danych i kopie zapasowe](docs/logi-i-baza.md)
 
 ## Testy
 
